@@ -1,0 +1,6 @@
+{
+  "name": "LogoCraft",
+  "description": "تطبيق احترافي لتصميم وصنع الشعارات التجارية والهويات البصرية مع قوالب جاهزة ومعاينة موك أب حية ومحرر متقدم ومساعد ذكاء اصطناعي",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

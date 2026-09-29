@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">LogoCraft</string>
+    <string name="title_logo_maker">صانع الشعارات التجارية</string>
+    <string name="tagline_app">اصنع هوية بصرية متميزة لعلامتك التجارية</string>
+    <string name="tab_templates">القوالب الجاهزة</string>
+    <string name="tab_editor">محرر الشعار</string>
+    <string name="tab_ai_generator">المساعد الذكي</string>
+    <string name="tab_my_logos">شعاراتي</string>
+    <string name="tab_mockups">معاينة الموك أب</string>
+</resources>
