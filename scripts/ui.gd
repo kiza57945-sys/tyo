@@ -1,20 +1,22 @@
 extends Node
-## التصميم الموحد لتطبيق مجلس: فحمي هادئ وذهبي خافت، خطوط فاصلة رفيعة، أيقونات Lucide
+## التصميم الموحد لتطبيق ZenoChat: كحلي داكن وأزرق مضيء، خطوط فاصلة رفيعة، أيقونات Lucide
+## (الثابت GOLD هو لون التمييز الأزرق، أبقينا اسمه حتى لا تتغير بقية الشاشات)
 
-const BG := Color("0d1117")
-const PANEL := Color("131922")
-const CARD := Color("1a212c")
-const CARD2 := Color("232c3a")
-const LINE := Color("252d3a")
-const GOLD := Color("d9ae4f")
-const GOLD_DARK := Color("a8832f")
-const INK := Color("0d1117")
-const TEXT := Color("e9e7e2")
-const MUTED := Color("8b94a5")
+const BG := Color("0a1428")
+const PANEL := Color("0f1d3a")
+const CARD := Color("13254a")
+const CARD2 := Color("1a3262")
+const LINE := Color("1f3566")
+const GOLD := Color("2f8bff")
+const CYAN := Color("29c7ff")
+const GOLD_DARK := Color("1d6fe0")
+const INK := Color("ffffff")
+const TEXT := Color("f1f6ff")
+const MUTED := Color("8fa3c7")
 const DANGER := Color("e5645f")
 
 # ألوان الحروف الأولى عند غياب الصورة (تُختار بثبات من اسم المستخدم)
-const TONES := ["c9a24a", "5f9ea0", "8e7cc3", "c2746b", "6c8ebf", "7aa874", "b77f9e", "a8896c"]
+const TONES := ["2f8bff", "29c7ff", "8e7cc3", "e0707a", "4fb3a5", "e0a64f", "b77f9e", "5f7fd6"]
 
 var theme: Theme
 var font: FontFile = preload("res://fonts/ui.ttf")
@@ -207,7 +209,7 @@ class Avatar extends Control:
 		initial = nm.substr(0, 1) if nm != "" else "؟"
 		color = UI.tone(str(p.get("username", nm)))
 		if is_group:
-			color = Color("3a4658")
+			color = Color("2a4a86")
 			group_tex = UI.icon("users-round")
 		photo = null
 		url = str(p.get("avatar_url", "")) if p.get("avatar_url", "") != null else ""

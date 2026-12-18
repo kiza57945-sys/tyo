@@ -24,12 +24,24 @@ func _ready() -> void:
 		Api.logout()
 		go_auth()
 
+func _bg_texture() -> GradientTexture2D:
+	var g := Gradient.new()
+	g.colors = PackedColorArray([Color("0b3a78"), Color("0a2250"), UI.BG])
+	g.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
+	var t := GradientTexture2D.new()
+	t.gradient = g
+	t.fill_from = Vector2(0.1, 0.0)
+	t.fill_to = Vector2(0.7, 1.0)
+	t.width = 64
+	t.height = 128
+	return t
+
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), UI.BG)
+	draw_texture_rect(_bg_texture(), Rect2(Vector2.ZERO, size), false)
+	draw_circle(Vector2(size.x * 0.05, size.y * 0.04), size.x * 0.55, Color(0.1, 0.8, 0.9, 0.10))
 	if booting:
-		var tex: Texture2D = UI.icon("crown")
-		var s := 200.0
-		draw_texture_rect(tex, Rect2(size / 2.0 - Vector2(s, s) / 2.0, Vector2(s, s)), false, UI.GOLD)
+		var s := 220.0
+		draw_texture_rect(UI.icon("logo"), Rect2(size / 2.0 - Vector2(s, s) / 2.0, Vector2(s, s)), false)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST and screen != null:

@@ -1,5 +1,5 @@
 extends Control
-## شاشة الدخول وإنشاء الحساب: اسم مستخدم وكلمة مرور فقط (بلا بريد)
+## شاشة الدخول وإنشاء الحساب بتصميم ZenoChat: اسم مستخدم وكلمة مرور فقط (بلا بريد)
 
 signal done
 
@@ -10,8 +10,7 @@ var name_edit: LineEdit
 var pass_edit: LineEdit
 var error_label: Label
 var submit: Button
-var tab_login: Button
-var tab_signup: Button
+var switch_btn: Button
 
 func _ready() -> void:
 	var margin := MarginContainer.new()
@@ -24,56 +23,54 @@ func _ready() -> void:
 	margin.add_child(scroll)
 	var col := VBoxContainer.new()
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col.add_theme_constant_override("separation", 16)
+	col.add_theme_constant_override("separation", 18)
 	scroll.add_child(col)
 
 	var top_gap := Control.new()
-	top_gap.custom_minimum_size.y = 70
+	top_gap.custom_minimum_size.y = 50
 	col.add_child(top_gap)
 
 	var logo_box := CenterContainer.new()
-	var ring := PanelContainer.new()
-	ring.add_theme_stylebox_override("panel", UI.box(UI.PANEL, 60, UI.GOLD, 2))
 	var logo := TextureRect.new()
-	logo.texture = UI.icon("crown")
-	logo.custom_minimum_size = Vector2(64, 64)
+	logo.texture = UI.icon("logo")
+	logo.custom_minimum_size = Vector2(190, 190)
 	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	logo.modulate = UI.GOLD
-	ring.add_child(logo)
-	logo_box.add_child(ring)
+	logo_box.add_child(logo)
 	col.add_child(logo_box)
 
-	var title := UI.label("مجلس", 56, UI.TEXT)
-	title.add_theme_font_override("font", UI.font_black)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	col.add_child(title)
-	var sub := UI.label("محادثات خاصة وهادئة", 22, UI.MUTED)
+	var name_box := CenterContainer.new()
+	var name_row := HBoxContainer.new()
+	name_row.layout_direction = Control.LAYOUT_DIRECTION_LTR
+	name_row.add_theme_constant_override("separation", 0)
+	var zeno := UI.label("Zeno", 64, UI.TEXT)
+	zeno.add_theme_font_override("font", UI.font_black)
+	var chat := UI.label("Chat", 64, UI.CYAN)
+	chat.add_theme_font_override("font", UI.font_black)
+	name_row.add_child(zeno)
+	name_row.add_child(chat)
+	name_box.add_child(name_row)
+	col.add_child(name_box)
+
+	var sub := UI.label("تواصل بلا حدود", 28, UI.TEXT)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(sub)
+	var underline := ColorRect.new()
+	underline.color = UI.CYAN
+	underline.custom_minimum_size = Vector2(150, 3)
+	underline.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	col.add_child(underline)
 
 	var gap := Control.new()
-	gap.custom_minimum_size.y = 14
+	gap.custom_minimum_size.y = 10
 	col.add_child(gap)
-
-	var tabs := HBoxContainer.new()
-	tabs.add_theme_constant_override("separation", 8)
-	tab_login = UI.button("دخول", func(): _set_mode(false), "ghost")
-	tab_signup = UI.button("حساب جديد", func(): _set_mode(true), "ghost")
-	for t in [tab_login, tab_signup]:
-		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		t.custom_minimum_size.y = 68
-		tabs.add_child(t)
-	col.add_child(tabs)
 
 	user_edit = UI.field("اسم المستخدم (إنجليزي)")
 	user_edit.max_length = 20
 	col.add_child(user_edit)
-
 	name_edit = UI.field("اسمك الذي يظهر للآخرين")
 	name_edit.max_length = 30
 	col.add_child(name_edit)
-
 	pass_edit = UI.field("كلمة المرور", true)
 	pass_edit.max_length = 64
 	pass_edit.text_submitted.connect(func(_t): _submit())
@@ -84,11 +81,22 @@ func _ready() -> void:
 	error_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(error_label)
 
-	submit = UI.button("دخول", _submit, "gold", "log-in")
-	submit.custom_minimum_size.y = 88
+	submit = UI.button("تسجيل الدخول", _submit, "gold", "user")
+	submit.custom_minimum_size.y = 92
+	for s in ["normal", "hover", "pressed"]:
+		var st := UI.box(UI.GOLD if s != "pressed" else UI.GOLD_DARK, 46)
+		st.shadow_color = Color(UI.GOLD, 0.45)
+		st.shadow_size = 14
+		submit.add_theme_stylebox_override(s, st)
 	col.add_child(submit)
 
-	var note := UI.label("لا نطلب بريداً ولا رقم هاتف. يمكنك إضافة صورتك بعد الدخول.", 20, UI.MUTED)
+	switch_btn = UI.button("إنشاء حساب جديد", func(): _set_mode(not signup_mode), "ghost", "user-plus")
+	switch_btn.custom_minimum_size.y = 86
+	for s in ["normal", "hover", "pressed"]:
+		switch_btn.add_theme_stylebox_override(s, UI.box(Color(0.05, 0.1, 0.25, 0.5), 43, Color(UI.TEXT, 0.7), 2))
+	col.add_child(switch_btn)
+
+	var note := UI.label("بالدخول، أنت توافق على سياسة الخصوصية\nلا نطلب بريداً ولا رقم هاتف", 20, UI.MUTED)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(note)
@@ -99,19 +107,10 @@ func _set_mode(signup: bool) -> void:
 	signup_mode = signup
 	name_edit.visible = signup
 	error_label.text = ""
-	submit.text = "أنشئ حسابي" if signup else "دخول"
-	submit.icon = UI.icon("user-plus" if signup else "log-in")
-	_style_tab(tab_login, not signup)
-	_style_tab(tab_signup, signup)
-
-func _style_tab(b: Button, on: bool) -> void:
-	var st := UI.box(Color(0, 0, 0, 0), 0)
-	st.border_width_bottom = 3
-	st.border_color = UI.GOLD if on else UI.LINE
-	for s in ["normal", "hover", "pressed"]:
-		b.add_theme_stylebox_override(s, st)
-	for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		b.add_theme_color_override(k, UI.GOLD if on else UI.MUTED)
+	submit.text = "أنشئ حسابي" if signup else "تسجيل الدخول"
+	submit.icon = UI.icon("user-plus" if signup else "user")
+	switch_btn.text = "لدي حساب، تسجيل الدخول" if signup else "إنشاء حساب جديد"
+	switch_btn.icon = UI.icon("log-in" if signup else "user-plus")
 
 func _submit() -> void:
 	if busy:
