@@ -6,6 +6,7 @@ const HomeScreen := preload("res://scripts/home_screen.gd")
 const ChatScreen := preload("res://scripts/chat_screen.gd")
 const PeopleScreen := preload("res://scripts/people_screen.gd")
 const ProfileScreen := preload("res://scripts/profile_screen.gd")
+const BotsScreen := preload("res://scripts/bots_screen.gd")
 
 var screen: Control
 var booting := true
@@ -75,4 +76,10 @@ func go_profile() -> void:
 	var s := ProfileScreen.new()
 	s.closed.connect(go_home)
 	s.logged_out.connect(go_auth)
+	s.open_bots.connect(go_bots)
+	show_screen(s)
+
+func go_bots() -> void:
+	var s := BotsScreen.new()
+	s.closed.connect(go_profile)
 	show_screen(s)

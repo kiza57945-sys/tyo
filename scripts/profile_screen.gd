@@ -1,29 +1,36 @@
 extends Control
-## ملفي الشخصي: تغيير الاسم والصورة وتسجيل الخروج
+## ملفي الشخصي: صورتي واسمي وتسجيل الخروج
 
-const AvatarPicker := preload("res://scripts/avatar_picker.gd")
+const Photo := preload("res://scripts/photo.gd")
 
 signal closed
 signal logged_out
+signal open_bots
 
 var name_edit: LineEdit
-var picker
+var avatar: UI.Avatar
 var save_btn: Button
+var photo: Node
+var new_jpg := PackedByteArray()
+var busy := false
 
 func _ready() -> void:
+	photo = Photo.new()
+	add_child(photo)
+	photo.picked.connect(_on_picked)
+
 	var col := VBoxContainer.new()
 	col.set_anchors_preset(Control.PRESET_FULL_RECT)
 	col.add_theme_constant_override("separation", 0)
 	add_child(col)
 
-	var head_bg := PanelContainer.new()
-	head_bg.add_theme_stylebox_override("panel", UI.box(UI.PANEL, 0))
+	var head_bg := UI.header_bar()
 	col.add_child(head_bg)
 	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 14)
+	head.add_theme_constant_override("separation", 12)
 	head_bg.add_child(head)
 	head.add_child(UI.icon_button("arrow-right", back))
-	var t := UI.label("ملفي", 36)
+	var t := UI.label("ملفي الشخصي", 30, UI.TEXT)
 	t.add_theme_font_override("font", UI.font_black)
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(t)
@@ -34,46 +41,95 @@ func _ready() -> void:
 	col.add_child(scroll)
 	var pad := MarginContainer.new()
 	pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for side in ["left", "right", "top", "bottom"]:
-		pad.add_theme_constant_override("margin_" + side, 28)
+	for side in ["left", "right"]:
+		pad.add_theme_constant_override("margin_" + side, 36)
+	for side in ["top", "bottom"]:
+		pad.add_theme_constant_override("margin_" + side, 40)
 	scroll.add_child(pad)
 	var inner := VBoxContainer.new()
-	inner.add_theme_constant_override("separation", 18)
+	inner.add_theme_constant_override("separation", 20)
 	pad.add_child(inner)
 
-	var user := UI.label("@" + str(Api.me.get("username", "")), 28, UI.MUTED)
+	# الصورة الكبيرة: اضغط عليها لاختيار صورة من الجهاز
+	var center := CenterContainer.new()
+	inner.add_child(center)
+	var holder := Control.new()
+	holder.custom_minimum_size = Vector2(220, 220)
+	center.add_child(holder)
+	avatar = UI.avatar(Api.me, 220)
+	holder.add_child(avatar)
+	var tap := Button.new()
+	tap.size = Vector2(220, 220)
+	for s in ["normal", "hover", "pressed", "focus"]:
+		tap.add_theme_stylebox_override(s, StyleBoxEmpty.new())
+	tap.pressed.connect(photo.pick)
+	holder.add_child(tap)
+	var badge := PanelContainer.new()
+	badge.add_theme_stylebox_override("panel", UI.box(UI.GOLD, 36, UI.BG, 5))
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var cam := TextureRect.new()
+	cam.texture = UI.icon("camera")
+	cam.custom_minimum_size = Vector2(40, 40)
+	cam.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	cam.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	cam.modulate = UI.INK
+	cam.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.add_child(cam)
+	badge.position = Vector2(2, 150)
+	holder.add_child(badge)
+
+	var hint := UI.label("اضغط على الصورة لاختيار صورتك من الجهاز", 21, UI.MUTED)
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	inner.add_child(hint)
+
+	var user := UI.label("@" + str(Api.me.get("username", "")), 24, UI.MUTED)
 	user.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	inner.add_child(user)
+
 	name_edit = UI.field("اسمك")
 	name_edit.text = str(Api.me.get("display_name", ""))
 	name_edit.max_length = 30
 	inner.add_child(name_edit)
-	picker = AvatarPicker.new()
-	inner.add_child(picker)
-	picker.set_values(str(Api.me.get("avatar", "cat")), str(Api.me.get("avatar_color", "f4c04a")))
 
-	save_btn = UI.button("احفظ", _save, UI.GOLD, "check")
-	save_btn.custom_minimum_size.y = 96
+	save_btn = UI.button("حفظ التغييرات", _save, "gold", "check")
+	save_btn.custom_minimum_size.y = 84
 	inner.add_child(save_btn)
-	inner.add_child(UI.button("تسجيل الخروج", _logout, UI.CARD, "log-out"))
+	if not bool(Api.me.get("is_bot", false)):
+		inner.add_child(UI.button("بوتاتي", func(): open_bots.emit(), "soft", "bot"))
+	inner.add_child(UI.button("تسجيل الخروج", _logout, "soft", "log-out"))
 
 func back() -> void:
 	closed.emit()
 
+func _on_picked(jpg: PackedByteArray, preview: Image) -> void:
+	new_jpg = jpg
+	avatar.set_texture(ImageTexture.create_from_image(preview))
+
 func _save() -> void:
+	if busy:
+		return
 	var nm := name_edit.text.strip_edges()
 	if nm == "":
 		UI.toast("اكتب اسمك")
 		return
+	busy = true
 	save_btn.disabled = true
-	var ok: bool = await Api.update_profile(nm, picker.icon_name, picker.color_hex)
+	save_btn.text = "جارٍ الحفظ..."
+	var err := ""
+	if nm != str(Api.me.get("display_name", "")):
+		if not await Api.update_name(nm):
+			err = "تعذر حفظ الاسم"
+	if err == "" and not new_jpg.is_empty():
+		err = await Api.upload_avatar(new_jpg)
+	busy = false
 	if not is_inside_tree():
 		return
 	save_btn.disabled = false
-	if ok:
+	save_btn.text = "حفظ التغييرات"
+	if err == "":
 		closed.emit()
 	else:
-		UI.toast("تعذر الحفظ")
+		UI.toast(err)
 
 func _logout() -> void:
 	Api.logout()

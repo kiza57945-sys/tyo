@@ -5,7 +5,7 @@ const URL := "https://wewfvzshhbtyudngjjda.supabase.co"
 const KEY := "sb_publishable_SlVHomOc76kbgTA1xt_XIQ_YdgUGdHJ"
 const EMAIL_DOMAIN := "@users.majlis.app"
 const SESSION_FILE := "user://session.cfg"
-const PROFILE_FIELDS := "id,username,display_name,avatar,avatar_color"
+const PROFILE_FIELDS := "id,username,display_name,avatar_url,is_bot"
 
 var access := ""
 var refresh_token := ""
@@ -92,10 +92,10 @@ func login(username: String, password: String) -> String:
 		return "تعذر تحميل حسابك"
 	return ""
 
-func signup(username: String, password: String, display: String, avatar: String, color: String) -> String:
+func signup(username: String, password: String, display: String) -> String:
 	var r: Dictionary = await _raw(HTTPClient.METHOD_POST, "/functions/v1/signup", {
 		"username": username.strip_edges().to_lower(), "password": password,
-		"display_name": display.strip_edges(), "avatar": avatar, "avatar_color": color}, [], false)
+		"display_name": display.strip_edges()}, [], false)
 	if r.code == 0:
 		return "تعذر الاتصال بالإنترنت"
 	if not r.ok:
@@ -161,20 +161,20 @@ func my_conversations() -> Array:
 	for row in r.data:
 		var c: Dictionary = row.conversations
 		var title := ""
-		var av := "users-round"
-		var col := "4ecdc4"
+		var other := {}
 		if c.is_group:
-			title = c.get("name", "") if c.get("name", "") != null else ""
+			title = str(c.get("name", "")) if c.get("name", "") != null else ""
 			if title == "":
 				title = "مجموعة"
 		else:
 			for mem in c.conversation_members:
 				if mem.user_id != me.get("id", "") and mem.profiles != null:
-					title = str(mem.profiles.get("display_name", mem.profiles.username))
-					av = mem.profiles.avatar
-					col = mem.profiles.avatar_color
+					other = mem.profiles
+					title = str(other.get("display_name", other.username))
 		var lm = latest.get(c.id, null)
-		out.append({"id": c.id, "is_group": c.is_group, "title": title, "avatar": av, "color": col,
+		out.append({"id": c.id, "is_group": c.is_group, "title": title,
+			"username": str(other.get("username", title)), "display_name": title,
+			"avatar_url": other.get("avatar_url", null), "is_bot": other.get("is_bot", false),
 			"last": lm.body if lm else "", "time": lm.created_at if lm else c.created_at})
 	out.sort_custom(func(a, b): return str(a.time) > str(b.time))
 	return out
@@ -190,7 +190,7 @@ func create_group(group_name: String, ids: Array) -> String:
 
 ## الرسائل الأحدث من after_id. عند 0 تُجلب آخر 60 رسالة.
 func fetch_messages(conv: String, after_id: int) -> Array:
-	var sel := "id,body,created_at,sender_id,profiles(display_name,avatar,avatar_color)"
+	var sel := "id,body,created_at,sender_id,profiles(username,display_name,avatar_url,is_bot)"
 	var path := "/rest/v1/messages?conversation_id=eq.%s&select=%s" % [conv, sel]
 	if after_id == 0:
 		path += "&order=id.desc&limit=60"
@@ -209,11 +209,101 @@ func send_message(conv: String, body: String) -> bool:
 		{"conversation_id": conv, "body": body})
 	return r.ok
 
-func update_profile(display: String, avatar: String, color: String) -> bool:
+func update_name(display: String) -> bool:
 	var r: Dictionary = await call_api(HTTPClient.METHOD_PATCH, "/rest/v1/profiles?id=eq.%s" % me.get("id", ""),
-		{"display_name": display, "avatar": avatar, "avatar_color": color})
+		{"display_name": display})
 	if r.ok:
 		me["display_name"] = display
-		me["avatar"] = avatar
-		me["avatar_color"] = color
 	return r.ok
+
+## يرفع صورة JPEG إلى مجلد المستخدم ثم يحفظ رابطها في ملفه. يرجع "" أو رسالة خطأ
+func upload_avatar(jpg: PackedByteArray) -> String:
+	var uid: String = me.get("id", "")
+	var res: Dictionary = await _upload("/storage/v1/object/avatars/%s/avatar.jpg" % uid, jpg)
+	if res.code == 401 and refresh_token != "" and await refresh():
+		res = await _upload("/storage/v1/object/avatars/%s/avatar.jpg" % uid, jpg)
+	if res.code == 0:
+		return "تعذر الاتصال بالإنترنت"
+	if not res.ok:
+		return "تعذر رفع الصورة"
+	var url := "%s/storage/v1/object/public/avatars/%s/avatar.jpg?v=%d" % [URL, uid, int(Time.get_unix_time_from_system())]
+	var r: Dictionary = await call_api(HTTPClient.METHOD_PATCH, "/rest/v1/profiles?id=eq.%s" % uid, {"avatar_url": url})
+	if not r.ok:
+		return "تم رفع الصورة لكن تعذر حفظها في ملفك"
+	me["avatar_url"] = url
+	return ""
+
+func _upload(path: String, bytes: PackedByteArray) -> Dictionary:
+	var http := HTTPRequest.new()
+	http.timeout = 40.0
+	add_child(http)
+	var headers := ["apikey: " + KEY, "Authorization: Bearer " + access, "Content-Type: image/jpeg", "x-upsert: true"]
+	var err := http.request_raw(URL + path, headers, HTTPClient.METHOD_POST, bytes)
+	if err != OK:
+		http.queue_free()
+		return {"ok": false, "code": 0}
+	var res: Array = await http.request_completed
+	http.queue_free()
+	return {"ok": res[0] == HTTPRequest.RESULT_SUCCESS and res[1] >= 200 and res[1] < 300, "code": res[1] if res[0] == HTTPRequest.RESULT_SUCCESS else 0}
+
+# ---------------------------------------------------------------- الصور
+
+var _images := {}   # url -> Texture2D أو null أثناء التحميل
+var _waiting := {}  # url -> عدد المنتظرين
+
+## يحمّل صورة من رابط عام ويحتفظ بها في الذاكرة. يرجع null عند الفشل
+func fetch_image(url: String) -> Texture2D:
+	if _images.has(url) and _images[url] != null:
+		return _images[url]
+	if _waiting.has(url):
+		while _waiting.has(url):
+			await get_tree().process_frame
+		return _images.get(url, null)
+	_waiting[url] = true
+	var http := HTTPRequest.new()
+	http.timeout = 20.0
+	add_child(http)
+	var tex: Texture2D = null
+	if http.request(url) == OK:
+		var res: Array = await http.request_completed
+		if res[0] == HTTPRequest.RESULT_SUCCESS and res[1] == 200:
+			var img := Image.new()
+			var body: PackedByteArray = res[3]
+			if img.load_jpg_from_buffer(body) != OK and img.load_png_from_buffer(body) != OK \
+					and img.load_webp_from_buffer(body) != OK:
+				img = null
+			if img != null:
+				tex = ImageTexture.create_from_image(img)
+	http.queue_free()
+	_images[url] = tex
+	_waiting.erase(url)
+	return tex
+
+# ---------------------------------------------------------------- البوتات
+
+func my_bots() -> Array:
+	var r: Dictionary = await call_api(HTTPClient.METHOD_GET,
+		"/rest/v1/profiles?bot_owner=eq.%s&select=%s&order=created_at.desc" % [me.get("id", ""), PROFILE_FIELDS])
+	return r.data if r.ok and typeof(r.data) == TYPE_ARRAY else []
+
+## ينشئ بوتاً. يرجع {err, username, token}
+func create_bot(username: String, display: String) -> Dictionary:
+	return await _bots_call({"action": "create", "username": username, "display_name": display})
+
+## يولّد مفتاحاً جديداً لبوت (يبطل القديم). يرجع {err, username, token}
+func reset_bot(bot_id: String) -> Dictionary:
+	return await _bots_call({"action": "reset", "bot_id": bot_id})
+
+func _bots_call(body: Dictionary) -> Dictionary:
+	var r: Dictionary = await call_api(HTTPClient.METHOD_POST, "/functions/v1/bots", body)
+	if r.code == 0:
+		return {"err": "تعذر الاتصال بالإنترنت"}
+	if r.ok and typeof(r.data) == TYPE_DICTIONARY and r.data.get("ok", false):
+		return {"err": "", "username": str(r.data.username), "token": str(r.data.token)}
+	var e := str(r.data.get("error", "")) if typeof(r.data) == TYPE_DICTIONARY else ""
+	match e:
+		"username_taken": return {"err": "اسم البوت محجوز، اختر غيره"}
+		"bad_username": return {"err": "اسم البوت: حروف إنجليزية صغيرة وأرقام و _ (3 إلى 20)"}
+		"bad_name": return {"err": "اكتب اسماً يظهر للبوت"}
+		"too_many": return {"err": "وصلت للحد الأقصى: 5 بوتات"}
+		_: return {"err": "تعذر تنفيذ الطلب، حاول مرة أخرى"}

@@ -1,0 +1,11 @@
+{
+  "name": "majlis-bots",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node example-bot.mjs",
+    "test": "node test-bot.mjs"
+  }
+}

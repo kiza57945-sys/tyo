@@ -19,15 +19,16 @@ func _ready() -> void:
 	col.add_theme_constant_override("separation", 0)
 	add_child(col)
 
-	var head_bg := PanelContainer.new()
-	head_bg.add_theme_stylebox_override("panel", UI.box(UI.PANEL, 0))
+	var head_bg := UI.header_bar()
 	col.add_child(head_bg)
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 14)
 	head_bg.add_child(head)
 	head.add_child(UI.icon_button("arrow-right", back))
-	head.add_child(UI.avatar(conv.get("avatar", "users-round"), conv.get("color", "4ecdc4"), 70))
-	var t := UI.label(str(conv.get("title", "")), 34)
+	var av := UI.avatar(conv, 64)
+	av.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(av)
+	var t := UI.label(str(conv.get("title", "")), 30, UI.TEXT)
 	t.add_theme_font_override("font", UI.font_black)
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	t.clip_text = true
@@ -39,27 +40,39 @@ func _ready() -> void:
 	col.add_child(scroll)
 	var pad := MarginContainer.new()
 	pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for side in ["left", "right", "top", "bottom"]:
-		pad.add_theme_constant_override("margin_" + side, 18)
+	for side in ["left", "right"]:
+		pad.add_theme_constant_override("margin_" + side, 22)
+	for side in ["top", "bottom"]:
+		pad.add_theme_constant_override("margin_" + side, 16)
 	scroll.add_child(pad)
 	msgs = VBoxContainer.new()
-	msgs.add_theme_constant_override("separation", 10)
+	msgs.add_theme_constant_override("separation", 8)
 	pad.add_child(msgs)
 
 	var foot_bg := PanelContainer.new()
-	foot_bg.add_theme_stylebox_override("panel", UI.box(UI.PANEL, 0))
+	var fst := UI.box(UI.PANEL, 0)
+	fst.border_width_top = 1
+	fst.border_color = UI.LINE
+	fst.set_content_margin_all(12)
+	foot_bg.add_theme_stylebox_override("panel", fst)
 	col.add_child(foot_bg)
 	var foot := HBoxContainer.new()
-	foot.add_theme_constant_override("separation", 12)
+	foot.add_theme_constant_override("separation", 10)
 	foot_bg.add_child(foot)
-	input = UI.field("اكتب رسالة...")
+	input = UI.field("اكتب رسالة")
+	input.custom_minimum_size.y = 76
 	input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	input.max_length = 4000
+	input.add_theme_stylebox_override("normal", UI.box(UI.CARD, 38, UI.LINE, 1))
+	input.add_theme_stylebox_override("focus", UI.box(UI.CARD, 38, UI.GOLD, 1))
 	input.text_submitted.connect(func(_t): _send())
 	foot.add_child(input)
-	send_btn = UI.icon_button("send", _send, UI.GOLD)
+	send_btn = UI.button("", _send, "gold", "send")
 	send_btn.icon = UI.icon_flipped("send")
-	send_btn.custom_minimum_size = Vector2(96, 88)
+	send_btn.custom_minimum_size = Vector2(76, 76)
+	for s in ["normal", "hover", "pressed", "disabled"]:
+		send_btn.add_theme_stylebox_override(s, UI.box(UI.GOLD if s != "disabled" else UI.CARD2, 38))
+	send_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	foot.add_child(send_btn)
 
 	timer = Timer.new()
@@ -80,6 +93,9 @@ func _poll() -> void:
 	polling = false
 	if not is_inside_tree() or fresh.is_empty():
 		return
+	show_messages(fresh)
+
+func show_messages(fresh: Array) -> void:
 	var stick: bool = scroll.scroll_vertical >= scroll.get_v_scroll_bar().max_value - scroll.size.y - 80 or last_id == 0
 	for m in fresh:
 		last_id = maxi(last_id, int(m.id))
@@ -109,29 +125,39 @@ func _send() -> void:
 
 func _bubble(m: Dictionary) -> Control:
 	var mine: bool = m.sender_id == Api.me.get("id", "")
+	var group: bool = conv.get("is_group", false)
+	var prof = m.get("profiles", null)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
-	var prof = m.get("profiles", null)
 	var bubble := PanelContainer.new()
 	bubble.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	var st := UI.box(UI.GOLD if mine else UI.CARD2, 26)
-	st.set_content_margin_all(16)
+	var st := UI.box(UI.GOLD if mine else UI.CARD2, 22)
+	st.set_content_margin_all(15)
+	# الزاوية الصغيرة تشير إلى المرسل: يمين لي، ويسار لغيري
+	if mine:
+		st.corner_radius_top_right = 6
+	else:
+		st.corner_radius_top_left = 6
 	bubble.add_theme_stylebox_override("panel", st)
 	var inner := VBoxContainer.new()
-	inner.add_theme_constant_override("separation", 4)
+	inner.add_theme_constant_override("separation", 3)
 	bubble.add_child(inner)
-	if not mine and conv.get("is_group", false) and prof != null:
-		inner.add_child(UI.label(str(prof.display_name), 20, UI.GOLD))
-	var body := UI.label(str(m.body), 28, UI.INK if mine else UI.TEXT)
+	if not mine and group and prof != null:
+		var nm := UI.label(str(prof.display_name), 20, UI.tone(str(prof.get("username", prof.display_name))).lightened(0.25))
+		nm.add_theme_font_override("font", UI.font_black)
+		inner.add_child(nm)
+	var body := UI.label(str(m.body), 26, UI.INK if mine else UI.TEXT)
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	# عرض الفقاعة على قدر النص، بحد أقصى 440 بكسل ثم يلتف السطر
-	var want := UI.font.get_string_size(str(m.body), HORIZONTAL_ALIGNMENT_LEFT, -1, 28).x + 6.0
-	body.custom_minimum_size.x = clampf(want, 40.0, 440.0)
+	# عرض الفقاعة على قدر النص، بحد أقصى 450 بكسل ثم يلتف السطر
+	var want := UI.font.get_string_size(str(m.body), HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x + 6.0
+	body.custom_minimum_size.x = clampf(want, 40.0, 450.0)
 	inner.add_child(body)
-	inner.add_child(UI.label(UI.local_hm(str(m.created_at)), 18, Color(UI.INK, 0.6) if mine else UI.MUTED))
+	var tm := UI.label(UI.local_hm(str(m.created_at)), 17, Color(UI.INK, 0.55) if mine else UI.MUTED)
+	tm.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	inner.add_child(tm)
 
 	# الواجهة من اليمين: أول عنصر يظهر على اليمين. رسائلي يمين، ورسائل غيري يسار.
 	if mine:
@@ -139,8 +165,8 @@ func _bubble(m: Dictionary) -> Control:
 		row.add_child(spacer)
 	else:
 		row.add_child(spacer)
-		if conv.get("is_group", false) and prof != null:
-			var av := UI.avatar(prof.avatar, prof.avatar_color, 56)
+		if group and prof != null:
+			var av := UI.avatar(prof, 52)
 			av.size_flags_vertical = Control.SIZE_SHRINK_END
 			row.add_child(av)
 		row.add_child(bubble)
