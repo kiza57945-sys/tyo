@@ -1,0 +1,33 @@
+config_version=5
+
+[application]
+config/name="Majlis"
+config/icon="res://icon.svg"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.6", "Mobile")
+boot_splash/bg_color=Color(0.039, 0.071, 0.141, 1)
+boot_splash/show_image=false
+
+[autoload]
+UI="*res://scripts/ui.gd"
+Api="*res://scripts/api.gd"
+
+[display]
+window/size/viewport_width=720
+window/size/viewport_height=1280
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=1
+
+[input_devices]
+pointing/emulate_mouse_from_touch=true
+
+[gui]
+common/default_scroll_deadzone=18
+
+[internationalization]
+rendering/text_driver="text_server_adv"
+
+[rendering]
+renderer/rendering_method="mobile"
+textures/vram_compression/import_etc2_astc=true
