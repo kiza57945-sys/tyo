@@ -1,0 +1,12 @@
+{
+  "name": "aizen-for-majlis",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "description": "إضافات بوت AIZEN (نصية) محوّلة للعمل في مجلس",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node main.mjs",
+    "test": "node test.mjs"
+  }
+}

@@ -1,0 +1,214 @@
+{
+ "typing": [
+  {
+   "question": "الصبر مفتاح الفرج",
+   "response": "الصبر مفتاح الفرج"
+  },
+  {
+   "question": "العلم نور والجهل ظلام",
+   "response": "العلم نور والجهل ظلام"
+  },
+  {
+   "question": "من جد وجد ومن زرع حصد",
+   "response": "من جد وجد ومن زرع حصد"
+  },
+  {
+   "question": "الوقت كالسيف إن لم تقطعه قطعك",
+   "response": "الوقت كالسيف إن لم تقطعه قطعك"
+  },
+  {
+   "question": "خير الكلام ما قل ودل",
+   "response": "خير الكلام ما قل ودل"
+  },
+  {
+   "question": "الجار قبل الدار",
+   "response": "الجار قبل الدار"
+  },
+  {
+   "question": "اطلبوا العلم من المهد إلى اللحد",
+   "response": "اطلبوا العلم من المهد إلى اللحد"
+  },
+  {
+   "question": "القناعة كنز لا يفنى",
+   "response": "القناعة كنز لا يفنى"
+  },
+  {
+   "question": "في التأني السلامة وفي العجلة الندامة",
+   "response": "في التأني السلامة وفي العجلة الندامة"
+  },
+  {
+   "question": "يد واحدة لا تصفق",
+   "response": "يد واحدة لا تصفق"
+  }
+ ],
+ "break": [
+  {
+   "question": "مرحبا",
+   "response": "م ر ح ب ا"
+  },
+  {
+   "question": "سلام",
+   "response": "س ل ا م"
+  },
+  {
+   "question": "مجلس",
+   "response": "م ج ل س"
+  },
+  {
+   "question": "صديق",
+   "response": "ص د ي ق"
+  },
+  {
+   "question": "قهوة",
+   "response": "ق ه و ة"
+  },
+  {
+   "question": "كتاب",
+   "response": "ك ت ا ب"
+  },
+  {
+   "question": "مدرسة",
+   "response": "م د ر س ة"
+  },
+  {
+   "question": "سيارة",
+   "response": "س ي ا ر ة"
+  },
+  {
+   "question": "نافذة",
+   "response": "ن ا ف ذ ة"
+  },
+  {
+   "question": "حديقة",
+   "response": "ح د ي ق ة"
+  },
+  {
+   "question": "مفتاح",
+   "response": "م ف ت ا ح"
+  },
+  {
+   "question": "شجرة",
+   "response": "ش ج ر ة"
+  },
+  {
+   "question": "طائرة",
+   "response": "ط ا ئ ر ة"
+  },
+  {
+   "question": "بحيرة",
+   "response": "ب ح ي ر ة"
+  },
+  {
+   "question": "جبال",
+   "response": "ج ب ا ل"
+  },
+  {
+   "question": "سماء",
+   "response": "س م ا ء"
+  },
+  {
+   "question": "قمر",
+   "response": "ق م ر"
+  },
+  {
+   "question": "نجمة",
+   "response": "ن ج م ة"
+  },
+  {
+   "question": "شمس",
+   "response": "ش م س"
+  },
+  {
+   "question": "مطر",
+   "response": "م ط ر"
+  },
+  {
+   "question": "رياح",
+   "response": "ر ي ا ح"
+  },
+  {
+   "question": "ذكاء",
+   "response": "ذ ك ا ء"
+  },
+  {
+   "question": "حاسوب",
+   "response": "ح ا س و ب"
+  },
+  {
+   "question": "هاتف",
+   "response": "ه ا ت ف"
+  },
+  {
+   "question": "رسالة",
+   "response": "ر س ا ل ة"
+  },
+  {
+   "question": "مكتبة",
+   "response": "م ك ت ب ة"
+  },
+  {
+   "question": "طاولة",
+   "response": "ط ا و ل ة"
+  },
+  {
+   "question": "كرسي",
+   "response": "ك ر س ي"
+  },
+  {
+   "question": "باب",
+   "response": "ب ا ب"
+  },
+  {
+   "question": "بيت",
+   "response": "ب ي ت"
+  },
+  {
+   "question": "مدينة",
+   "response": "م د ي ن ة"
+  },
+  {
+   "question": "قرية",
+   "response": "ق ر ي ة"
+  },
+  {
+   "question": "سفينة",
+   "response": "س ف ي ن ة"
+  },
+  {
+   "question": "ميناء",
+   "response": "م ي ن ا ء"
+  },
+  {
+   "question": "صحراء",
+   "response": "ص ح ر ا ء"
+  },
+  {
+   "question": "واحة",
+   "response": "و ا ح ة"
+  },
+  {
+   "question": "نخلة",
+   "response": "ن خ ل ة"
+  },
+  {
+   "question": "تمر",
+   "response": "ت م ر"
+  },
+  {
+   "question": "عسل",
+   "response": "ع س ل"
+  },
+  {
+   "question": "خبز",
+   "response": "خ ب ز"
+  },
+  {
+   "question": "حليب",
+   "response": "ح ل ي ب"
+  },
+  {
+   "question": "شاي",
+   "response": "ش ا ي"
+  }
+ ]
+}

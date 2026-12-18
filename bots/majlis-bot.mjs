@@ -19,6 +19,7 @@ export class MajlisBot {
    * @param {string} [o.url]     رابط الخادم
    * @param {string} [o.key]     المفتاح العام للخادم
    * @param {number} [o.pollMs]  فاصل الاستعلام بالمللي ثانية (الافتراضي 2000)
+   * @param {string[]} [o.prefixes] بادئات الأوامر (الافتراضي ["/"])
    * @param {boolean} [o.answerBots] هل يرد على بوتات أخرى؟ (الافتراضي لا، لتفادي الحلقات)
    * @param {(msg:string)=>void} [o.log]
    */
@@ -30,6 +31,9 @@ export class MajlisBot {
     this.key = o.key ?? DEFAULT_KEY;
     this.pollMs = o.pollMs ?? 2000;
     this.answerBots = o.answerBots ?? false;
+    this.prefixes = o.prefixes ?? ["/"];
+    this.convCache = new Map();
+    this.nameCache = new Map();
     this.log = o.log ?? ((m) => console.log(`[${new Date().toISOString()}] ${m}`));
     this.commands = new Map();
     this.textHandlers = [];
@@ -118,12 +122,41 @@ export class MajlisBot {
   // ------------------------------------------------------------ المعالجة
 
   #parse(body) {
-    const m = /^\/([^\s@]+)(?:@(\S+))?\s*([\s\S]*)$/.exec(body.trim());
+    const t = body.trim();
+    const pre = this.prefixes.find((p) => t.startsWith(p));
+    if (!pre) return null;
+    const m = /^([^\s@]+)(?:@(\S+))?\s*([\s\S]*)$/.exec(t.slice(pre.length));
     if (!m) return null;
     const target = m[2]?.toLowerCase();
     if (target && target !== this.username) return { other: true }; // موجه لبوت آخر
     const rest = m[3].trim();
-    return { name: m[1].toLowerCase(), rest, args: rest === "" ? [] : rest.split(/\s+/) };
+    return { name: m[1].toLowerCase(), prefix: pre, rest, args: rest === "" ? [] : rest.split(/\s+/) };
+  }
+
+  /** معلومات محادثة (فردية أم مجموعة، واسمها) مع تخزين مؤقت */
+  async conversation(id) {
+    if (this.convCache.has(id)) return this.convCache.get(id);
+    const r = await this.#fetch(`/rest/v1/conversations?id=eq.${id}&select=id,is_group,name`);
+    const c = r.data?.[0] ?? { id, is_group: false, name: null };
+    this.convCache.set(id, c);
+    return c;
+  }
+
+  /** يحوّل أسماء مستخدمين إلى حسابات {id, username, display_name}. المجهول يُتجاهل */
+  async resolveUsernames(names) {
+    const out = [];
+    const missing = [];
+    for (const n of new Set(names.map((x) => x.toLowerCase()))) {
+      if (this.nameCache.has(n)) out.push(this.nameCache.get(n)); else missing.push(n);
+    }
+    if (missing.length) {
+      const list = missing.filter((n) => /^[a-z0-9_]{3,20}$/.test(n)).map((n) => `"${n}"`).join(",");
+      if (list) {
+        const r = await this.#fetch(`/rest/v1/profiles?username=in.(${list})&select=id,username,display_name,is_bot`);
+        for (const u of r.data ?? []) { this.nameCache.set(u.username, u); out.push(u); }
+      }
+    }
+    return out;
   }
 
   async #handle(msg) {
@@ -143,6 +176,7 @@ export class MajlisBot {
       if (cmd?.other) return;
       if (cmd) {
         ctx.command = cmd.name;
+        ctx.prefix = cmd.prefix;
         ctx.args = cmd.args;
         ctx.rest = cmd.rest;
         const h = this.commands.get(cmd.name);
