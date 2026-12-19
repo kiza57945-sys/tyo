@@ -90,6 +90,16 @@ func _on_conv_photo(jpg: PackedByteArray, preview: Image) -> void:
 	else:
 		UI.toast(r)
 
+func _report() -> void:
+	var tid := str(conv.other_id)
+	var mk := func(why: String) -> Dictionary:
+		return {"text": why, "icon": "ban", "danger": true, "cb": func():
+			if await Api.report_user(tid, why, str(conv.id)):
+				UI.toast("تم إرسال البلاغ، شكراً لك")
+			else:
+				UI.toast("تعذر إرسال البلاغ")}
+	UI.sheet("سبب البلاغ", [mk.call("رسائل مزعجة (سبام)"), mk.call("إساءة أو تحرّش"), mk.call("احتيال أو انتحال"), mk.call("محتوى غير لائق")])
+
 func _pol(key: String) -> String:
 	return str(conv.get(key, "admins" if key != "send_policy" else "all"))
 
@@ -173,6 +183,8 @@ func _render_actions() -> void:
 			actions_box.add_child(UI.button("إعدادات المجموعة والصلاحيات", _settings, "soft", "settings"))
 	if k == "direct" and Api.is_dev() and str(conv.get("other_id", "")) != "":
 		actions_box.add_child(UI.button("أدوات المطوّر", func(): _dev_sheet(str(conv.other_id), str(conv.title), bool(conv.get("verified", false)), false), "soft", "shield-check"))
+	if k == "direct" and str(conv.get("other_id", "")) != "" and not bool(conv.get("is_bot", false)) and str(conv.get("role", "")) != "developer":
+		actions_box.add_child(_danger("إبلاغ عن المستخدم", "ban", _report))
 	if k != "direct" and my_role != "owner":
 		actions_box.add_child(_danger("مغادرة", "log-out", func(): UI.confirm("مغادرة «%s»؟" % conv.get("title", ""), "مغادرة", _leave)))
 	if (k != "direct" and my_role == "owner") or Api.is_dev():

@@ -30,6 +30,12 @@ var fast_until := 0.0
 var idle_since := 0.0
 var loader: Control
 var rx_boxes := {}
+var rec_btn: Button
+var rec: VoiceRec
+var rec_timer: Timer
+var audio_player: AudioStreamPlayer
+var audio_cache := {}
+var playing_path := ""
 var msg_data := {}
 var rx_tick := 0
 var outbox: Array = []   # رسائل بانتظار الإنترنت: {text, node}
@@ -202,6 +208,8 @@ func _footer() -> Control:
 	input.add_theme_stylebox_override("focus", UI.box(UI.CARD, 38, UI.GOLD, 1))
 	input.text_submitted.connect(func(_t): _send())
 	foot.add_child(input)
+	rec_btn = _round_btn("mic", _toggle_rec)
+	foot.add_child(rec_btn)
 	foot.add_child(_round_btn("sticker", _toggle_stickers))
 	send_btn = UI.button("", _send, "gold", "send")
 	send_btn.custom_minimum_size = Vector2(76, 76)
@@ -499,6 +507,82 @@ func _send_sticker(name: String) -> void:
 	else:
 		UI.toast("تعذر إرسال الملصق")
 
+func _toggle_rec() -> void:
+	if rec != null and (rec.recording or rec_timer.time_left > 0.0):
+		var r: Dictionary = rec.stop() if rec.recording else rec.auto_result
+		rec_timer.stop()
+		input.placeholder_text = "اكتب رسالة"
+		for k in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
+			rec_btn.add_theme_color_override(k, UI.MUTED)
+		if r.is_empty():
+			UI.toast("التسجيل قصير جداً")
+			return
+		_send_audio(r.wav, int(r.seconds))
+		return
+	if rec == null:
+		rec = VoiceRec.new()
+		add_child(rec)
+		rec_timer = Timer.new()
+		rec_timer.wait_time = 0.3
+		rec_timer.timeout.connect(func():
+			if rec.recording:
+				var s := int(rec.elapsed)
+				input.placeholder_text = "● %d:%02d  اضغط الميكروفون للإرسال" % [s / 60, s % 60]
+			else:
+				_toggle_rec())
+		add_child(rec_timer)
+	if not await rec.start():
+		UI.toast("يلزم السماح بالميكروفون")
+		return
+	for k in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
+		rec_btn.add_theme_color_override(k, UI.DANGER)
+	rec_timer.start()
+
+func _send_audio(wav: PackedByteArray, secs: int) -> void:
+	if sending:
+		return
+	sending = true
+	UI.toast("جارٍ إرسال الرسالة الصوتية…")
+	var up: String = await Api.upload_file(str(conv.id), wav, "wav")
+	var id := 0
+	if up != "" and not up.begins_with("!"):
+		id = await Api.send_message(str(conv.id), str(secs), "audio", up)
+	sending = false
+	if not is_inside_tree():
+		return
+	if id > 0:
+		_poll()
+	else:
+		UI.toast("تعذر إرسال الرسالة الصوتية")
+
+func _play_audio(path: String, btn: Button) -> void:
+	if audio_player == null:
+		audio_player = AudioStreamPlayer.new()
+		add_child(audio_player)
+	if playing_path == path and audio_player.playing:
+		audio_player.stop()
+		playing_path = ""
+		btn.icon = UI.icon("play")
+		return
+	var stream: AudioStreamWAV = audio_cache.get(path)
+	if stream == null:
+		btn.disabled = true
+		var u: String = await Api.file_url(path)
+		var bytes: PackedByteArray = await Api.download(u) if u != "" else PackedByteArray()
+		btn.disabled = false
+		stream = VoiceRec.to_stream(bytes)
+		if stream == null:
+			UI.toast("تعذر تشغيل الرسالة")
+			return
+		audio_cache[path] = stream
+	audio_player.stream = stream
+	audio_player.play()
+	playing_path = path
+	btn.icon = UI.icon("square")
+	await audio_player.finished
+	if is_instance_valid(btn):
+		btn.icon = UI.icon("play")
+
 func _pick_file() -> void:
 	if not DisplayServer.has_feature(DisplayServer.FEATURE_NATIVE_DIALOG_FILE):
 		UI.toast("اختيار الملفات غير مدعوم على هذا الجهاز")
@@ -608,6 +692,24 @@ func _bubble_content(m: Dictionary, mine: bool, grouped: bool, prof, kind: Strin
 	if kind == "image":
 		inner.add_child(_image_view(str(m.get("media_path", "")), 440))
 	var body_text := str(m.get("body", ""))
+	if kind == "audio":
+		var ab := Button.new()
+		ab.flat = true
+		ab.custom_minimum_size = Vector2(330, 84)
+		ab.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		ab.icon = UI.icon("play")
+		ab.expand_icon = false
+		ab.add_theme_constant_override("icon_max_width", 44)
+		ab.add_theme_constant_override("h_separation", 16)
+		var secs := int(str(m.get("body", "0")))
+		ab.text = "رسالة صوتية  %d:%02d" % [secs / 60, secs % 60]
+		ab.add_theme_font_size_override("font_size", 24)
+		for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
+			ab.add_theme_color_override(k, UI.INK if mine else UI.TEXT)
+		var ap := str(m.get("media_path", ""))
+		ab.pressed.connect(func(): _play_audio(ap, ab))
+		inner.add_child(ab)
+		body_text = ""
 	if kind == "file":
 		var fb := Button.new()
 		fb.flat = true

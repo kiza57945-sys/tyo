@@ -2,15 +2,15 @@ extends Node
 ## التصميم الموحد لتطبيق ZenoChat: أزرق ليلي مع تدرجات سماوية، أيقونات Lucide
 ## ملاحظة: الثابت GOLD هو لون التمييز الأساسي (أزرق الآن) وبقي اسمه القديم حتى لا تتغير بقية الشاشات.
 
-const BG := Color("0a1428")
-const BG2 := Color("0d2457")
-const PANEL := Color("0f1c36")
-const CARD := Color("142547")
-const CARD2 := Color("1b3260")
-const LINE := Color("21386a")
-const GOLD := Color("2f8cff")
-const GOLD_DARK := Color("1d6fd6")
-const CYAN := Color("27c4f5")
+var BG := Color("0a1428")
+var BG2 := Color("0d2457")
+var PANEL := Color("0f1c36")
+var CARD := Color("142547")
+var CARD2 := Color("1b3260")
+var LINE := Color("21386a")
+var GOLD := Color("2f8cff")
+var GOLD_DARK := Color("1d6fd6")
+var CYAN := Color("27c4f5")
 const DEV := Color("f0b840")
 const INK := Color("ffffff")
 const TEXT := Color("eef3ff")
@@ -26,9 +26,52 @@ var font_black: FontFile = preload("res://fonts/ui_black.ttf")
 var symbols: FontFile = preload("res://fonts/main.ttf")
 var _flipped := {}
 
+const THEMES := {
+	"ocean": {"BG": "0a1428", "BG2": "0d2457", "PANEL": "0f1c36", "CARD": "142547", "CARD2": "1b3260", "LINE": "21386a", "GOLD": "2f8cff", "GOLD_DARK": "1d6fd6", "CYAN": "27c4f5"},
+	"violet": {"BG": "140a28", "BG2": "2a1457", "PANEL": "1c0f36", "CARD": "281447", "CARD2": "3a1b60", "LINE": "4a216a", "GOLD": "9b5cff", "GOLD_DARK": "7a3fe0", "CYAN": "d46cf5"},
+	"emerald": {"BG": "07180f", "BG2": "0b3a24", "PANEL": "0e2418", "CARD": "12331f", "CARD2": "1a4a2e", "LINE": "1f5a38", "GOLD": "22c55e", "GOLD_DARK": "15a047", "CYAN": "2dd4bf"},
+	"sunset": {"BG": "1c0d08", "BG2": "4a1d0c", "PANEL": "2a140c", "CARD": "3a1c10", "CARD2": "522917", "LINE": "663219", "GOLD": "ff7a2f", "GOLD_DARK": "e05f16", "CYAN": "ffb020"},
+	"amoled": {"BG": "000000", "BG2": "0a0a12", "PANEL": "0b0b10", "CARD": "14141c", "CARD2": "1e1e2a", "LINE": "2a2a3a", "GOLD": "2f8cff", "GOLD_DARK": "1d6fd6", "CYAN": "27c4f5"}}
+const THEME_NAMES := {"ocean": "أزرق المحيط", "violet": "بنفسجي", "emerald": "زمردي", "sunset": "غروب", "amoled": "أسود AMOLED"}
+const PREFS := "user://prefs.cfg"
+
+func pref(key: String, default = null):
+	var cf := ConfigFile.new()
+	if cf.load(PREFS) != OK:
+		return default
+	return cf.get_value("p", key, default)
+
+func set_pref(key: String, value) -> void:
+	var cf := ConfigFile.new()
+	cf.load(PREFS)
+	cf.set_value("p", key, value)
+	cf.save(PREFS)
+
+func _apply_colors(name: String) -> void:
+	var t: Dictionary = THEMES.get(name, THEMES.ocean)
+	BG = Color(t.BG)
+	BG2 = Color(t.BG2)
+	PANEL = Color(t.PANEL)
+	CARD = Color(t.CARD)
+	CARD2 = Color(t.CARD2)
+	LINE = Color(t.LINE)
+	GOLD = Color(t.GOLD)
+	GOLD_DARK = Color(t.GOLD_DARK)
+	CYAN = Color(t.CYAN)
+
+## يغيّر الثيم ويحفظه. على المستدعي إعادة تحميل المشهد بعدها
+func apply_theme(name: String) -> void:
+	set_pref("theme", name)
+	_apply_colors(name)
+	_build_theme()
+
 func _ready() -> void:
 	font.fallbacks = [symbols]
 	font_black.fallbacks = [symbols]
+	_apply_colors(str(pref("theme", "ocean")))
+	_build_theme()
+
+func _build_theme() -> void:
 	theme = Theme.new()
 	theme.default_font = font
 	theme.default_font_size = 24

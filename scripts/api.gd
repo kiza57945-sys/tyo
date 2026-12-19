@@ -173,6 +173,7 @@ func conv_from_row(c: Dictionary) -> Dictionary:
 		match lk:
 			"image": last = "📷 صورة"
 			"sticker": last = "🙂 ملصق"
+			"audio": last = "🎤 رسالة صوتية"
 			"file": last = "📎 " + str(c.get("last_body", "ملف"))
 			_: last = str(c.get("last_body", ""))
 	return {"id": str(c.id), "kind": kind, "is_group": kind != "direct", "title": title,
@@ -214,7 +215,7 @@ const FILE_TYPES := {"pdf": "application/pdf", "zip": "application/zip", "txt": 
 	"docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "xls": "application/vnd.ms-excel",
 	"xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 	"pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-	"mp3": "audio/mpeg", "m4a": "audio/mp4", "ogg": "audio/ogg", "mp4": "video/mp4"}
+	"wav": "audio/wav", "mp3": "audio/mpeg", "m4a": "audio/mp4", "ogg": "audio/ogg", "mp4": "video/mp4"}
 
 ## يرفع ملفاً (حتى 20MB). يرجع المسار أو "" أو يرجع نصاً يبدأ بـ "!" للخطأ
 func upload_file(conv: String, bytes: PackedByteArray, ext: String) -> String:
@@ -555,3 +556,31 @@ func call_status(id: String) -> String:
 	if r.ok and typeof(r.data) == TYPE_ARRAY and r.data.size() > 0:
 		return str(r.data[0].status)
 	return ""
+
+# ---------------------------------------------------------------- بلاغات وحظر
+
+func report_user(target: String, why: String, conv: String) -> bool:
+	var body := {"target": target, "why": why}
+	if conv != "":
+		body["conv"] = conv
+	return await rpc_ok("report_user", body)
+
+func dev_ban_requests() -> Array:
+	var d = await rpc_data("dev_ban_requests")
+	return d if typeof(d) == TYPE_ARRAY else []
+
+func dev_resolve_ban(rid: int, approve: bool) -> bool:
+	return await rpc_ok("dev_resolve_ban_request", {"rid": rid, "approve": approve})
+
+## تنزيل ملف من رابط (مثل رابط موقّع). يرجع بايتات فارغة عند الفشل
+func download(url: String) -> PackedByteArray:
+	var http := HTTPRequest.new()
+	http.timeout = 60.0
+	http.accept_gzip = false
+	add_child(http)
+	if http.request(url) != OK:
+		http.queue_free()
+		return PackedByteArray()
+	var res: Array = await http.request_completed
+	http.queue_free()
+	return res[3] if res[0] == HTTPRequest.RESULT_SUCCESS and res[1] == 200 else PackedByteArray()

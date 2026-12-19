@@ -8,6 +8,7 @@ var list: VBoxContainer
 var search: LineEdit
 var timer: Timer
 var seq := 0
+var reports_btn: Button
 var users_cache: Array = []
 
 const LABELS := [["users", "المستخدمون"], ["bots", "البوتات"], ["groups", "المجموعات"], ["channels", "القنوات"],
@@ -49,6 +50,9 @@ func _ready() -> void:
 	stats_box.add_theme_constant_override("h_separation", 14)
 	stats_box.add_theme_constant_override("v_separation", 14)
 	v.add_child(stats_box)
+	reports_btn = UI.button("بلاغات تنتظر قرارك", _open_reports, "soft", "ban")
+	v.add_child(reports_btn)
+	_load_reports_count()
 	var h := UI.label("الحسابات", 28, UI.TEXT)
 	h.add_theme_font_override("font", UI.font_black)
 	v.add_child(h)
@@ -241,3 +245,32 @@ func _pager_input(e: InputEvent) -> void:
 				var d := -1 if drag_x > 0 else 1
 				pager_i = (pager_i + d + users_cache.size()) % users_cache.size()
 				_pager_render(-d)
+
+# ---------------------------------------------------------------- بلاغات وطلبات الحظر
+
+func _load_reports_count() -> void:
+	var reqs: Array = await Api.dev_ban_requests()
+	if is_instance_valid(reports_btn):
+		reports_btn.text = "طلبات الحظر (%d)" % reqs.size()
+
+func _open_reports() -> void:
+	var reqs: Array = await Api.dev_ban_requests()
+	if reqs.is_empty():
+		UI.toast("لا توجد طلبات حظر الآن")
+		return
+	var items := []
+	for r in reqs:
+		var rid := int(r.id)
+		var t: Dictionary = r.target
+		var why := ", ".join(PackedStringArray(r.reasons.slice(0, 2)))
+		items.append({"text": "@%s  ·  %d بلاغات  ·  %s" % [t.username, int(r.count), why], "icon": "ban", "cb": func(): _decide(rid, t)})
+	UI.sheet("اختر حساباً للمراجعة", items)
+
+func _decide(rid: int, t: Dictionary) -> void:
+	UI.sheet("@%s: ما قرارك؟" % t.username, [
+		{"text": "حظر الحساب", "icon": "ban", "danger": true, "cb": func():
+			_do(await Api.dev_resolve_ban(rid, true))
+			_load_reports_count()},
+		{"text": "تجاهل البلاغات", "icon": "check", "cb": func():
+			_do(await Api.dev_resolve_ban(rid, false))
+			_load_reports_count()}])
