@@ -48,6 +48,8 @@ var peer_seen := ""
 var typing_names: Array = []
 var last_typing_sent := 0.0
 var search_edit: LineEdit
+var col_root: VBoxContainer
+var kb_lift := 0.0
 var ticks := {}
 var outbox: Array = []   # رسائل بانتظار الإنترنت: {text, node}
 
@@ -92,6 +94,7 @@ func _ready() -> void:
 	col.set_anchors_preset(Control.PRESET_FULL_RECT)
 	col.add_theme_constant_override("separation", 0)
 	add_child(col)
+	col_root = col
 	col.add_child(_header())
 
 	scroll = ScrollContainer.new()
@@ -539,6 +542,22 @@ func _send() -> void:
 		node.modulate = Color(1, 1, 1, 0.45)
 		outbox.append({"text": text, "node": node})
 		UI.toast("لا يوجد اتصال، أو أنت محظور من هذا المستخدم. ستُعاد المحاولة تلقائياً")
+
+## يرفع الشاشة فوق لوحة المفاتيح بدل أن تغطي خانة الكتابة
+func _process(_d: float) -> void:
+	if col_root == null:
+		return
+	var kb := DisplayServer.virtual_keyboard_get_height()
+	var win := DisplayServer.window_get_size()
+	var target := float(kb) * size.y / float(win.y) if kb > 0 and win.y > 0 else 0.0
+	if absf(target - kb_lift) < 1.0:
+		return
+	kb_lift = lerpf(kb_lift, target, 0.45)
+	if absf(target - kb_lift) < 2.0:
+		kb_lift = target
+	col_root.offset_bottom = -kb_lift
+	if target > 0.0:
+		_scroll_bottom()
 
 func _clear_ctx() -> void:
 	reply_id = 0
