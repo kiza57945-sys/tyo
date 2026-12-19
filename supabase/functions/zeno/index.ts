@@ -21,7 +21,7 @@ async function textAI(messages: { role: string; content: string }[]): Promise<st
   for (let attempt = 0; attempt < 3; attempt++) {
     const r = await fetch("https://text.pollinations.ai/openai", {
       method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() },
-      body: JSON.stringify({ messages }), signal: AbortSignal.timeout(60_000),
+      body: JSON.stringify({ model: "openai-fast", messages }), signal: AbortSignal.timeout(60_000),
     });
     if (r.status === 402 || r.status === 429) {
       const t = await r.text();
