@@ -1,6 +1,8 @@
 extends Control
 ## معلومات المحادثة: وصف، أعضاء وأدوارهم، إدارة المشرفين والمالك، وأدوات المطوّر
 
+const Photo := preload("res://scripts/photo.gd")
+
 signal closed
 signal left
 signal open_people
