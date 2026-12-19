@@ -31,3 +31,7 @@ rendering/text_driver="text_server_adv"
 [rendering]
 renderer/rendering_method="mobile"
 textures/vram_compression/import_etc2_astc=true
+
+[audio]
+
+driver/enable_input=true

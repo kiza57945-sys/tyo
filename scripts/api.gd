@@ -528,3 +528,30 @@ func _bots_call(body: Dictionary) -> Dictionary:
 ## صورة محادثة خاصة (تتطلب أن تكون عضواً)
 func fetch_media(path: String) -> Texture2D:
 	return await fetch_image("%s/storage/v1/object/authenticated/chat-media/%s" % [URL, path], true)
+
+# ---------------------------------------------------------------- المكالمات
+
+func start_call(conv: String) -> Dictionary:
+	var r: Dictionary = await call_api(HTTPClient.METHOD_POST, "/rest/v1/rpc/start_call", {"conv": conv})
+	if r.ok and r.data != null:
+		return {"id": str(r.data)}
+	var m := _err_text(r)
+	if m.contains("busy"):
+		return {"err": "أحد الطرفين في مكالمة الآن"}
+	return {"err": "تعذر بدء المكالمة"}
+
+func answer_call(id: String) -> bool:
+	return await rpc_ok("answer_call", {"cid": id})
+
+func end_call(id: String) -> void:
+	await rpc_ok("end_call", {"cid": id})
+
+func incoming_call() -> Dictionary:
+	var d = await rpc_data("incoming_call")
+	return d if typeof(d) == TYPE_DICTIONARY else {}
+
+func call_status(id: String) -> String:
+	var r: Dictionary = await call_api(HTTPClient.METHOD_GET, "/rest/v1/calls?id=eq.%s&select=status" % id)
+	if r.ok and typeof(r.data) == TYPE_ARRAY and r.data.size() > 0:
+		return str(r.data[0].status)
+	return ""

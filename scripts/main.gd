@@ -18,6 +18,7 @@ var home_tab := 0  # تبويب الرئيسية الأخير، لنعود إل�
 
 func _ready() -> void:
 	theme = UI.theme
+	add_child(CallManager.new())
 	get_tree().quit_on_go_back = false
 	layout_direction = Control.LAYOUT_DIRECTION_LTR
 	splash = _make_splash()

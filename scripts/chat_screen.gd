@@ -166,6 +166,11 @@ func _header() -> Control:
 	sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tv.add_child(sub)
 	inner.add_child(tv)
+	if str(conv.get("kind", "direct")) == "direct" and not bool(conv.get("is_bot", false)) and str(conv.get("username", "")) != Api.ZENO_USERNAME:
+		head.add_child(UI.icon_button("phone", func():
+			var cm = get_tree().get_first_node_in_group("call_manager")
+			if cm != null:
+				cm.start(conv)))
 	head.add_child(UI.icon_button("info", func(): open_info.emit(conv)))
 	return head_bg
 
