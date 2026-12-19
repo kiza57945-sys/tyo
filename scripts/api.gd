@@ -671,3 +671,11 @@ func fetch_older(conv: String, before_id: int) -> Array:
 	var arr: Array = r.data
 	arr.reverse()
 	return arr
+
+## يرفع ملصقاً (PNG بخلفية شفافة). يرجع المسار أو ""
+func upload_sticker(conv: String, png: PackedByteArray) -> String:
+	var path := "%s/stk-%d.png" % [conv, int(Time.get_unix_time_from_system() * 1000)]
+	var res: Dictionary = await _upload("/storage/v1/object/chat-media/" + path, png, false, "image/png")
+	if res.code == 401 and refresh_token != "" and await refresh():
+		res = await _upload("/storage/v1/object/chat-media/" + path, png, false, "image/png")
+	return path if res.ok else ""

@@ -3,7 +3,7 @@ extends Node
 ## تسجيل رسالة صوتية: ميكروفون 8kHz أحادي بصيغة WAV (16 بت)
 
 const RATE := 8000
-const MAX_SECONDS := 120
+var max_seconds := 120
 
 var recording := false
 var auto_result := {}
@@ -65,7 +65,7 @@ func _process(delta: float) -> void:
 				cnt = 0
 				pcm.append(v & 0xFF)
 				pcm.append((v >> 8) & 0xFF)
-	if elapsed >= MAX_SECONDS:
+	if elapsed >= max_seconds:
 		auto_result = stop()
 
 ## يوقف التسجيل. يرجع {wav, seconds} أو {} إن كان قصيراً جداً

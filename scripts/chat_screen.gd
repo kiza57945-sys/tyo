@@ -55,6 +55,9 @@ var last_typing_sent := 0.0
 var search_edit: LineEdit
 var col_root: VBoxContainer
 var kb_lift := 0.0
+var base_win_h := 0
+var kb_works := false
+var focus_t := 0.0
 var ticks := {}
 var outbox: Array = []   # رسائل بانتظار الإنترنت: {text, node}
 
@@ -294,6 +297,9 @@ func _build_stickers() -> Control:
 	g.add_theme_constant_override("h_separation", 8)
 	g.add_theme_constant_override("v_separation", 8)
 	sc.add_child(g)
+	var plus := UI.button("", func(): _sticker_menu(), "soft", "plus")
+	plus.custom_minimum_size = Vector2(150, 150)
+	g.add_child(plus)
 	for n in Stickers.NAMES:
 		var name: String = n
 		var b := TextureButton.new()
@@ -308,6 +314,108 @@ func _build_stickers() -> Control:
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(hint)
 	return pc
+
+var st_photo: Node
+var st_sound := false
+
+func _sticker_menu() -> void:
+	UI.sheet("صنع ملصق", [
+		{"text": "ملصق من صورة المعرض", "icon": "image", "cb": func(): _pick_sticker(false)},
+		{"text": "ملصق صوتي (صورة + صوت حتى 5 ثوانٍ)", "icon": "mic", "cb": func(): _pick_sticker(true)}])
+
+func _pick_sticker(with_sound: bool) -> void:
+	st_sound = with_sound
+	if st_photo == null:
+		st_photo = Photo.new()
+		st_photo.mode = "media"
+		add_child(st_photo)
+		st_photo.picked.connect(_on_sticker_image)
+	st_photo.pick()
+
+func _on_sticker_image(_jpg: PackedByteArray, img: Image) -> void:
+	var sound := {}
+	if st_sound:
+		sound = await _record_sticker_sound()
+		if sound.is_empty():
+			return
+	if sending:
+		return
+	sending = true
+	sticker_panel.visible = false
+	UI.toast("جارٍ تجهيز الملصق…")
+	await get_tree().process_frame
+	var png := StickerMaker.stickerize(img).save_png_to_buffer()
+	var path: String = await Api.upload_sticker(str(conv.id), png)
+	var body := ""
+	if path != "" and not sound.is_empty():
+		var sp: String = await Api.upload_file(str(conv.id), sound.wav, "wav")
+		if sp != "" and not sp.begins_with("!"):
+			body = "snd:" + sp
+	var id := 0
+	if path != "":
+		id = await Api.send_message(str(conv.id), body, "sticker", path)
+	sending = false
+	if not is_inside_tree():
+		return
+	if id > 0:
+		_poll()
+	else:
+		UI.toast("تعذر إرسال الملصق")
+
+## نافذة تسجيل صوت الملصق. ترجع {wav} أو {} عند الإلغاء
+func _record_sticker_sound() -> Dictionary:
+	var vr := VoiceRec.new()
+	vr.max_seconds = 5
+	add_child(vr)
+	var layer := Control.new()
+	layer.theme = UI.theme
+	layer.z_index = 230
+	layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.75)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(dim)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UI.box(UI.PANEL, 28, UI.LINE, 1))
+	panel.set_anchors_preset(Control.PRESET_CENTER)
+	panel.custom_minimum_size.x = 640
+	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 14)
+	panel.add_child(v)
+	var info := UI.label("سجّل صوت الملصق (حتى 5 ثوانٍ)", 26, UI.TEXT)
+	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(info)
+	var state := {"done": false, "result": {}}
+	var rb: Button
+	rb = UI.button("ابدأ التسجيل", func():
+		if not vr.recording:
+			if await vr.start():
+				rb.text = "إيقاف وإرسال"
+			else:
+				UI.toast("يلزم السماح بالميكروفون")
+		else:
+			state.result = vr.stop()
+			state.done = true, "gold", "mic")
+	v.add_child(rb)
+	v.add_child(UI.button("إلغاء", func():
+		vr.stop()
+		state.done = true, "ghost"))
+	layer.add_child(panel)
+	get_tree().root.add_child(layer)
+	while not state.done:
+		if not vr.recording and not vr.auto_result.is_empty():
+			state.result = vr.auto_result
+			state.done = true
+		elif vr.recording:
+			info.text = "● %.0f / 5 ث" % vr.elapsed
+		await get_tree().create_timer(0.2).timeout
+		if not is_inside_tree():
+			break
+	layer.queue_free()
+	vr.queue_free()
+	return state.result
 
 func _toggle_stickers() -> void:
 	sticker_panel.visible = not sticker_panel.visible
@@ -608,6 +716,17 @@ func _process(d: float) -> void:
 	var kb := DisplayServer.virtual_keyboard_get_height()
 	var win := DisplayServer.window_get_size()
 	var target := float(kb) * size.y / float(win.y) if kb > 0 and win.y > 0 else 0.0
+	# بعض الأجهزة لا تُبلغ عن ارتفاع الكيبورد: إن كانت خانة الكتابة نشطة ولم تتغير نافذة التطبيق نرفع بمقدار تقديري
+	if base_win_h == 0:
+		base_win_h = win.y
+	if kb > 0:
+		kb_works = true
+	if not kb_works and input != null and input.has_focus() and win.y >= base_win_h - 20:
+		focus_t += d
+		if focus_t > 0.45:
+			target = size.y * 0.36
+	else:
+		focus_t = 0.0
 	if absf(target - kb_lift) < 1.0:
 		return
 	kb_lift = lerpf(kb_lift, target, 0.45)
@@ -1051,6 +1170,21 @@ func _sticker_content(m: Dictionary, mine: bool, grouped: bool, prof) -> Control
 	var path = m.get("media_path", null)
 	if path != null and str(path) != "":
 		v.add_child(_image_view(str(path), 300))
+		var sb := str(m.get("body", ""))
+		if sb.begins_with("snd:"):
+			var sbtn := Button.new()
+			sbtn.text = "  تشغيل الصوت"
+			sbtn.icon = UI.icon("play")
+			sbtn.expand_icon = false
+			sbtn.add_theme_constant_override("icon_max_width", 36)
+			sbtn.add_theme_stylebox_override("normal", UI.box(Color(UI.CYAN, 0.28), 24))
+			sbtn.add_theme_stylebox_override("hover", UI.box(Color(UI.CYAN, 0.4), 24))
+			sbtn.add_theme_stylebox_override("pressed", UI.box(Color(UI.CYAN, 0.5), 24))
+			sbtn.add_theme_font_size_override("font_size", 22)
+			sbtn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			var sp := sb.trim_prefix("snd:")
+			sbtn.pressed.connect(func(): _play_audio(sp, sbtn))
+			v.add_child(sbtn)
 	else:
 		var name := str(m.get("body", "")).trim_prefix(Stickers.PREFIX)
 		var t := TextureRect.new()
@@ -1117,7 +1251,28 @@ func _view_image(tex: Texture2D) -> void:
 	var x := UI.icon_button("x", func(): layer.queue_free(), "soft")
 	x.position = Vector2(size.x - 110, 40)
 	layer.add_child(x)
+	var sv := UI.icon_button("arrow-down", func(): _save_to_gallery(tex), "soft")
+	sv.position = Vector2(30, 40)
+	layer.add_child(sv)
 	get_tree().root.add_child(layer)
+
+func _save_to_gallery(tex: Texture2D) -> void:
+	var img := tex.get_image()
+	if img == null or img.is_empty():
+		UI.toast("تعذر حفظ الصورة")
+		return
+	var base := OS.get_system_dir(OS.SYSTEM_DIR_PICTURES)
+	if base == "":
+		base = "user://"
+	var dir := base.path_join("ZenoChat")
+	DirAccess.make_dir_recursive_absolute(dir)
+	var has_alpha := img.detect_alpha() != Image.ALPHA_NONE
+	var file := dir.path_join("ZenoChat_%d.%s" % [int(Time.get_unix_time_from_system()), "png" if has_alpha else "jpg"])
+	var err := img.save_png(file) if has_alpha else img.save_jpg(file, 0.92)
+	if err == OK:
+		UI.toast("تم الحفظ في المعرض (Pictures/ZenoChat)")
+	else:
+		UI.toast("تعذر الحفظ، تحقق من إذن التخزين")
 
 # ---------------------------------------------------------------- الضغط المطوّل: نسخ / حذف
 

@@ -3,8 +3,8 @@ extends Node
 ## مكالمات صوتية بين شخصين. التشوير عبر جدول calls، والصوت يمر عبر Supabase Realtime (Broadcast)
 ## بصيغة μ-law عند 8kHz (جودة هاتف). لا يوجد إلغاء صدى: يُفضّل استخدام سماعة الرأس.
 
-const RATE := 8000
-const CHUNK := 1600        # 200 ملّي ثانية
+const RATE := 16000        # جودة أعلى من 8kHz
+const CHUNK := 1600        # 100 ملّي ثانية (تأخير أقل)
 const RING_SECONDS := 45.0
 
 var state := "idle"        # idle | out | in | active
@@ -34,7 +34,12 @@ var playback: AudioStreamGeneratorPlayback
 var acc := PackedFloat32Array()
 var sum := 0.0
 var cnt := 0
-var step := 6.0
+var step := 3.0
+var hp_x := 0.0
+var hp_y := 0.0
+var gain := 1.5
+var hang := 0
+var last_rx := 0
 var ds := 0.0
 
 func _ready() -> void:
@@ -228,7 +233,11 @@ func _begin_audio() -> void:
 	add_child(out_player)
 	out_player.play()
 	playback = out_player.get_stream_playback()
-	for i in 1600:
+	hp_x = 0.0
+	hp_y = 0.0
+	gain = 1.5
+	hang = 0
+	for i in 3200:
 		playback.push_frame(Vector2.ZERO)  # مخزن صغير يمتص التذبذب
 	# الميكروفون عبر ناقل صوت صامت
 	var idx := AudioServer.get_bus_index("CallMic")
@@ -292,10 +301,33 @@ func _pump_mic() -> void:
 		acc = acc.slice(CHUNK)
 		if muted:
 			continue
+		# مرشح تمرير عالٍ (يزيل الدمدمة والتيار المستمر) ثم قياس مستوى الصوت
+		var e := 0.0
+		for i in CHUNK:
+			var x: float = chunk[i]
+			hp_y = x - hp_x + 0.995 * hp_y
+			hp_x = x
+			chunk[i] = hp_y
+			e += hp_y * hp_y
+		var rms := sqrt(e / CHUNK)
+		# بوابة ضجيج: لا نرسل الصمت (يوفر الإنترنت) مع فترة إبقاء لتجنب القطع
+		if rms < 0.006:
+			hang -= 1
+			if hang < 0:
+				continue
+		else:
+			hang = 4
+		# تحكم تلقائي بالكسب ليصل صوت خافت وواضح، دون تضخيم الضجيج
+		if rms > 0.006:
+			gain = lerpf(gain, clampf(0.14 / rms, 0.6, 6.0), 0.2)
+		# تقليل الصدى: أثناء استقبال صوت الطرف الآخر نخفض الميكروفون (إلا إن تكلمت بصوت عالٍ)
+		var duck := 1.0
+		if Time.get_ticks_msec() - last_rx < 250 and rms * gain < 0.2:
+			duck = 0.25
 		var bytes := PackedByteArray()
 		bytes.resize(CHUNK)
 		for i in CHUNK:
-			bytes[i] = _mulaw(chunk[i])
+			bytes[i] = _mulaw(clampf(chunk[i] * gain * duck, -1.0, 1.0))
 		_ws_send_audio(Marshalls.raw_to_base64(bytes))
 
 static func _mulaw(s: float) -> int:
@@ -320,18 +352,30 @@ static func _unmulaw(u: int) -> float:
 	var s := (((mant << 3) + 132) << ex) - 132
 	return (-s if (u & 0x80) != 0 else s) / 32768.0
 
-func _play(b64: String) -> void:
+func _play(b64: String, rate := 8000) -> void:
 	if playback == null:
 		return
+	last_rx = Time.get_ticks_msec()
 	var bytes := Marshalls.base64_to_raw(b64)
 	var capacity := int(0.8 * RATE)
 	if capacity - playback.get_frames_available() > int(0.5 * RATE):
 		return  # تأخر كبير: نتجاوز القطعة لنبقى قريبين من الزمن الحقيقي
 	var frames := PackedVector2Array()
-	frames.resize(bytes.size())
-	for i in bytes.size():
-		var f := _unmulaw(bytes[i])
-		frames[i] = Vector2(f, f)
+	if rate == RATE:
+		frames.resize(bytes.size())
+		for i in bytes.size():
+			var f := _unmulaw(bytes[i])
+			frames[i] = Vector2(f, f)
+	else:
+		# طرف بنسخة قديمة (8kHz): نضاعف العينات بالاستيفاء الخطي
+		frames.resize(bytes.size() * 2)
+		var prev := 0.0
+		for i in bytes.size():
+			var f := _unmulaw(bytes[i])
+			var mid := (prev + f) * 0.5
+			frames[i * 2] = Vector2(mid, mid)
+			frames[i * 2 + 1] = Vector2(f, f)
+			prev = f
 	if playback.can_push_buffer(frames.size()):
 		playback.push_buffer(frames)
 
@@ -353,7 +397,7 @@ func _ws_msg(event: String, payload: Dictionary, t := "") -> void:
 
 func _ws_send_audio(b64: String) -> void:
 	if ws != null and joined and ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
-		_ws_msg("broadcast", {"type": "broadcast", "event": "a", "payload": {"d": b64}})
+		_ws_msg("broadcast", {"type": "broadcast", "event": "a", "payload": {"d": b64, "r": RATE}})
 
 func _pump_ws(delta: float) -> void:
 	ws.poll()
@@ -378,7 +422,7 @@ func _pump_ws(delta: float) -> void:
 				elif ev == "broadcast":
 					var p = d.get("payload", {})
 					if typeof(p) == TYPE_DICTIONARY and typeof(p.get("payload")) == TYPE_DICTIONARY:
-						_play(str(p.payload.get("d", "")))
+						_play(str(p.payload.get("d", "")), int(p.payload.get("r", 8000)))
 		WebSocketPeer.STATE_CLOSED:
 			if state == "active":
 				ws = null
