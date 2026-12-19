@@ -59,8 +59,7 @@ jobs:
           m = m.replace("<intent-filter>", flt + "<intent-filter>", 1)
           open(f, "w", encoding="utf-8").write(m)
           PY
-          keytool -genkeypair -v -keystore debug.keystore -alias androiddebugkey -keypass android \
-            -storepass android -keyalg RSA -validity 9999 -dname "CN=Android Debug,O=Android,C=US"
+          cp ci/zenochat-debug.keystore debug.keystore  # توقيع ثابت: يسمح بالتحديث فوق النسخة المثبتة
 
       - name: Export APK
         run: |
