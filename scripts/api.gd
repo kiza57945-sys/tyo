@@ -221,8 +221,8 @@ func upload_file(conv: String, bytes: PackedByteArray, ext: String) -> String:
 	ext = ext.to_lower()
 	if not FILE_TYPES.has(ext):
 		return "!هذا النوع غير مدعوم (pdf, zip, txt, docx, xlsx, pptx, mp3, mp4)"
-	if bytes.size() > 20 * 1024 * 1024:
-		return "!الحد الأقصى للملف 20MB"
+	if bytes.size() > 50 * 1024 * 1024:
+		return "!الحد الأقصى للملف 50MB"
 	var path := "%s/%s-%d.%s" % [conv, me.get("id", ""), int(Time.get_unix_time_from_system() * 1000), ext]
 	var res: Dictionary = await _upload("/storage/v1/object/chat-media/" + path, bytes, false, FILE_TYPES[ext])
 	if res.code == 401 and refresh_token != "" and await refresh():
