@@ -231,11 +231,15 @@ func discover_channels(q: String) -> Array:
 ## رابط الدعوة للمجموعة/القناة (المشرف ينشئه، وأعضاء القناة العامة يقرؤونه)
 func invite_link(conv_id: String, reset := false) -> String:
 	var d = await rpc_data("get_invite", {"conv": conv_id, "reset": reset})
-	return "zenochat://join/%s" % str(d) if d != null else ""
+	return "https://kiza57945-sys.github.io/join/?c=%s" % str(d) if d != null else ""
 
 ## الانضمام برابط أو رمز دعوة. يرجع المحادثة جاهزة للفتح أو {}
 func join_by_link(text: String) -> Dictionary:
-	var code := text.strip_edges().rstrip("/").get_slice("/", text.strip_edges().rstrip("/").get_slice_count("/") - 1)
+	var code := text.strip_edges()
+	if code.contains("c="):
+		code = code.get_slice("c=", 1).get_slice("&", 0)
+	else:
+		code = code.rstrip("/").get_slice("/", code.rstrip("/").get_slice_count("/") - 1)
 	if code.length() < 6:
 		return {}
 	var d = await rpc_data("join_by_code", {"code": code})
