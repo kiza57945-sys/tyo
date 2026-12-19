@@ -1,0 +1,62 @@
+class_name Updater
+extends RefCounted
+## يفحص GitHub عن update.pck أحدث، ينزّله ويتحقق منه، ويُطبَّق عند التشغيل التالي.
+
+const BASE := "https://github.com/kiza57945-sys/tyo/releases/latest/download/"
+const PACK := "user://update.pck"
+const STATE := "user://update_state.cfg"
+
+## يُستدعى بعد نجاح الإقلاع: يلغي علامة «قيد التجربة»
+static func mark_boot_ok() -> void:
+	var cf := ConfigFile.new()
+	cf.load(STATE)
+	if bool(cf.get_value("s", "pending", false)):
+		cf.set_value("s", "pending", false)
+		cf.save(STATE)
+
+## يرجع true إن نُزّل تحديث جاهز
+static func check(host: Node) -> bool:
+	var meta := await _fetch(host, BASE + "update.json")
+	if meta.is_empty():
+		return false
+	var info = JSON.parse_string(meta.get_string_from_utf8())
+	if typeof(info) != TYPE_DICTIONARY:
+		return false
+	var code := int(info.get("code", 0))
+	var sha := str(info.get("sha256", ""))
+	if code <= Api.app_code() or sha.length() != 64:
+		return false
+	var cf := ConfigFile.new()
+	cf.load(STATE)
+	if str(cf.get_value("s", "sha256", "")) == sha:
+		return false  # نُزّل مسبقاً وينتظر إعادة التشغيل
+	var data := await _fetch(host, BASE + "update.pck")
+	if data.size() < 1000:
+		return false
+	var tmp := "user://update_new.pck"
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_buffer(data)
+	f.close()
+	if FileAccess.get_sha256(tmp) != sha:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
+		return false
+	DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp), ProjectSettings.globalize_path(PACK))
+	cf.set_value("s", "sha256", sha)
+	cf.set_value("s", "pending", false)
+	cf.save(STATE)
+	return true
+
+static func _fetch(host: Node, url: String) -> PackedByteArray:
+	var http := HTTPRequest.new()
+	http.timeout = 90.0
+	http.max_redirects = 10
+	http.accept_gzip = false
+	host.add_child(http)
+	if http.request(url) != OK:
+		http.queue_free()
+		return PackedByteArray()
+	var res: Array = await http.request_completed
+	http.queue_free()
+	return res[3] if res[0] == HTTPRequest.RESULT_SUCCESS and res[1] == 200 else PackedByteArray()

@@ -74,6 +74,13 @@ jobs:
           godot --headless --export-debug "Android" build/majlis.apk
           ls -la build
 
+      - name: Export update pack
+        run: |
+          godot --headless --export-pack "Android" build/update.pck
+          SHA=$(sha256sum build/update.pck | cut -d' ' -f1)
+          echo "{\"code\": ${{ github.run_number }}, \"sha256\": \"$SHA\"}" > build/update.json
+          cat build/update.json; ls -la build
+
       - uses: actions/upload-artifact@v4
         with:
           name: majlis-apk
@@ -87,4 +94,4 @@ jobs:
           gh release delete latest --yes --cleanup-tag || true
           (cd build && zip -9 ZenoChat.zip majlis.apk)
           cp build/majlis.apk build/ZenoChat.apk
-          gh release create latest build/ZenoChat.apk build/ZenoChat.zip --title "ZenoChat APK" --notes "Debug APK, built automatically." --target "$GITHUB_SHA"
+          gh release create latest build/ZenoChat.apk build/ZenoChat.zip build/update.pck build/update.json --title "ZenoChat APK" --notes "Debug APK, built automatically." --target "$GITHUB_SHA"

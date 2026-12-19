@@ -36,6 +36,7 @@ func _ready() -> void:
 	if left > 0:
 		await get_tree().create_timer(left / 1000.0).timeout
 	booting = false
+	Updater.mark_boot_ok()
 	var hb := Timer.new()
 	hb.wait_time = 45.0
 	hb.timeout.connect(func(): if not Api.me.is_empty(): Api.heartbeat())
@@ -47,10 +48,15 @@ func _ready() -> void:
 	elif ok:
 		go_home()
 		_check_update()
+		_pull_update()
 		_check_deep_link()
 	else:
 		Api.logout()
 		go_auth()
+
+func _pull_update() -> void:
+	if await Updater.check(self):
+		UI.toast("تم تنزيل تحديث جديد، سيُطبّق عند إعادة فتح التطبيق ✨")
 
 func _check_update() -> void:
 	var rel: Dictionary = await Api.latest_release()
