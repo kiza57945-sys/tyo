@@ -32,6 +32,7 @@ func _ready() -> void:
 	splash.queue_free()
 	if ok:
 		go_home()
+		_check_deep_link()
 	else:
 		Api.logout()
 		go_auth()
@@ -68,7 +69,38 @@ func _make_splash() -> Control:
 	c.add_child(v)
 	return c
 
+## رابط دعوة zenochat://join/<رمز> يصل من نظام أندرويد عبر Intent
+func _read_intent_url() -> String:
+	if OS.get_name() != "Android" or not Engine.has_singleton("AndroidRuntime"):
+		return ""
+	var rt = Engine.get_singleton("AndroidRuntime")
+	var act = rt.getActivity()
+	if act == null:
+		return ""
+	var intent = act.getIntent()
+	if intent == null:
+		return ""
+	var url = intent.getDataString()
+	if url == null or str(url) == "":
+		return ""
+	intent.setData(null)  # لا نعالجه مرتين
+	return str(url)
+
+func _check_deep_link() -> void:
+	if booting or Api.me.is_empty():
+		return
+	var url := _read_intent_url()
+	if not url.begins_with("zenochat://join/"):
+		return
+	var c: Dictionary = await Api.join_by_link(url)
+	if c.is_empty():
+		UI.toast("رابط الدعوة غير صالح أو أُبطل")
+		return
+	go_chat(c)
+
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_RESUMED:
+		_check_deep_link()
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST and screen != null:
 		if screen.has_method("back"):
 			screen.back()

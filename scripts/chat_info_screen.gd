@@ -102,6 +102,7 @@ func _render_actions() -> void:
 	if k != "direct" and (_can_manage() or (k == "channel" and conv.get("handle") != null)):
 		actions_box.add_child(UI.button("مشاركة رابط الدعوة", _share_link, "soft", "copy"))
 	if k != "direct" and _can_manage():
+		actions_box.add_child(UI.button("إعادة توليد الرابط (إبطال القديم)", func(): UI.confirm("سيتوقف الرابط القديم عن العمل ويُنسخ رابط جديد. متابعة؟", "إعادة توليد", _reset_link), "soft", "refresh-cw"))
 		actions_box.add_child(UI.button("إضافة أعضاء", func(): open_people.emit(), "gold", "user-plus"))
 		actions_box.add_child(UI.button("تعديل الاسم والوصف", _edit, "soft", "pencil"))
 	if k == "direct" and Api.is_dev() and str(conv.get("other_id", "")) != "":
@@ -242,6 +243,14 @@ func _share_link() -> void:
 		return
 	DisplayServer.clipboard_set("انضم إلى «%s» على ZenoChat:\n%s" % [conv.get("title", ""), link])
 	UI.toast("نُسخ الرابط، الصقه وأرسله لمن تريد")
+
+func _reset_link() -> void:
+	var link: String = await Api.invite_link(str(conv.id), true)
+	if link == "":
+		UI.toast("تعذر إعادة التوليد")
+		return
+	DisplayServer.clipboard_set("انضم إلى «%s» على ZenoChat:\n%s" % [conv.get("title", ""), link])
+	UI.toast("أُبطل الرابط القديم ونُسخ الجديد")
 
 func _edit() -> void:
 	var layer := Control.new()

@@ -50,6 +50,15 @@ jobs:
           export/android/java_sdk_path = "$JAVA_HOME"
           export/android/android_sdk_path = "$ANDROID_HOME"
           EOT
+          # رابط الدعوة zenochat://join/<رمز>
+          python3 - <<'PY'
+          f = "android/build/AndroidManifest.xml"
+          m = open(f, encoding="utf-8").read()
+          flt = '<intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="zenochat" android:host="join"/></intent-filter>'
+          assert "<intent-filter>" in m
+          m = m.replace("<intent-filter>", flt + "<intent-filter>", 1)
+          open(f, "w", encoding="utf-8").write(m)
+          PY
           keytool -genkeypair -v -keystore debug.keystore -alias androiddebugkey -keypass android \
             -storepass android -keyalg RSA -validity 9999 -dname "CN=Android Debug,O=Android,C=US"
 
