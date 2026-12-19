@@ -206,7 +206,46 @@ func _top_menu() -> void:
 		{"text": "محادثة جديدة", "icon": "message-circle", "cb": func(): open_people.emit("direct")},
 		{"text": "مجموعة جديدة", "icon": "users", "cb": func(): open_people.emit("group")},
 		{"text": "قناة جديدة", "icon": "megaphone", "cb": func(): open_new_channel.emit()},
+		{"text": "الانضمام بكود دعوة", "icon": "link", "cb": _join_code},
 		{"text": "الإعدادات", "icon": "settings", "cb": func(): open_profile.emit()}])
+
+func _join_code() -> void:
+	var layer := Control.new()
+	layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.7)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(dim)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UI.box(UI.PANEL, 28, UI.LINE, 1))
+	panel.set_anchors_preset(Control.PRESET_CENTER)
+	panel.custom_minimum_size.x = 620
+	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 14)
+	panel.add_child(v)
+	v.add_child(UI.label("الانضمام بكود دعوة", 28, UI.TEXT))
+	var f := UI.field("الصق الكود هنا")
+	f.max_length = 80
+	v.add_child(f)
+	v.add_child(UI.button("انضمام", func():
+		var raw := f.text.strip_edges()
+		var m := RegEx.create_from_string("[A-Za-z0-9]{10}").search(raw.substr(raw.find("الدعوة:") if raw.contains("الدعوة:") else 0))
+		var code := m.get_string() if m != null else raw
+		var r: Dictionary = await Api.join_by_invite(code)
+		if r.is_empty():
+			UI.toast("كود غير صالح")
+			return
+		layer.queue_free()
+		var all: Array = await Api.my_conversations()
+		for c in all:
+			if str(c.id) == str(r.id):
+				open_chat.emit(c)
+				break, "gold", "check"))
+	v.add_child(UI.button("إلغاء", func(): layer.queue_free(), "ghost"))
+	layer.add_child(panel)
+	get_tree().root.add_child(layer)
 
 func _new_menu() -> void:
 	_top_menu()

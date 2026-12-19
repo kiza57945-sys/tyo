@@ -1,0 +1,1 @@
+-- applied via MCP: invites_and_conv_avatars + member_role_never_null (member_role returns 'none' instead of NULL)

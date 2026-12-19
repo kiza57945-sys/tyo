@@ -448,7 +448,7 @@ class Avatar extends Control:
 		photo = null
 		url = str(p.get("avatar_url", "")) if p.get("avatar_url", "") != null else ""
 		queue_redraw()
-		if url != "" and not is_group:
+		if url != "":
 			var my_url := url
 			var tex: Texture2D = await Api.fetch_image(my_url)
 			if is_instance_valid(self) and url == my_url and tex != null:

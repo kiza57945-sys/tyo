@@ -8,6 +8,7 @@ var list: VBoxContainer
 var search: LineEdit
 var timer: Timer
 var seq := 0
+var users_cache: Array = []
 
 const LABELS := [["users", "المستخدمون"], ["bots", "البوتات"], ["groups", "المجموعات"], ["channels", "القنوات"],
 	["messages_24h", "رسائل اليوم"], ["ai_24h", "طلبات Zeno اليوم"], ["verified", "الموثّقون"], ["banned", "المحظورون"]]
@@ -98,6 +99,7 @@ func _load_users() -> void:
 	show_users(users)
 
 func show_users(users: Array) -> void:
+	users_cache = users
 	for c in list.get_children():
 		c.queue_free()
 	for u in users:
@@ -113,7 +115,7 @@ func _row(u: Dictionary) -> Control:
 	for s in ["normal", "hover", "focus"]:
 		b.add_theme_stylebox_override(s, flat)
 	b.add_theme_stylebox_override("pressed", press)
-	b.pressed.connect(func(): _menu(u))
+	b.pressed.connect(func(): _open_pager(u))
 	var row := HBoxContainer.new()
 	row.set_anchors_preset(Control.PRESET_FULL_RECT)
 	row.add_theme_constant_override("separation", 16)
@@ -153,3 +155,89 @@ func _do(ok: bool) -> void:
 	if ok:
 		_load_users()
 		_load_stats()
+
+# ---------------------------------------------------------------- تصفح الحسابات بالسحب
+
+var pager: Control
+var pager_i := 0
+var drag_x := 0.0
+var dragging := false
+
+func _open_pager(u: Dictionary) -> void:
+	pager_i = maxi(0, users_cache.find(u))
+	if pager == null or not is_instance_valid(pager):
+		pager = Control.new()
+		pager.set_anchors_preset(Control.PRESET_FULL_RECT)
+		pager.mouse_filter = Control.MOUSE_FILTER_STOP
+		pager.gui_input.connect(_pager_input)
+		add_child(pager)
+	_pager_render(0)
+
+func _pager_render(dir: int) -> void:
+	for c in pager.get_children():
+		c.queue_free()
+	var bg := ColorRect.new()
+	bg.color = Color(UI.BG, 0.97)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pager.add_child(bg)
+	var u: Dictionary = users_cache[pager_i]
+	var card := VBoxContainer.new()
+	card.set_anchors_preset(Control.PRESET_FULL_RECT)
+	card.offset_left = 40
+	card.offset_right = -40
+	card.offset_top = 160
+	card.add_theme_constant_override("separation", 18)
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pager.add_child(card)
+	var ac := CenterContainer.new()
+	ac.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ac.add_child(UI.avatar(u, 200))
+	card.add_child(ac)
+	card.add_child(UI.name_row(str(u.display_name), 38, bool(u.get("verified", false)), str(u.get("role", "")) == "developer", UI.TEXT, true))
+	var sub := UI.label("@%s   ·   %d / %d" % [u.username, pager_i + 1, users_cache.size()], 24, UI.MUTED)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(sub)
+	var hint := UI.label("اسحب يميناً أو يساراً للتنقل بين الحسابات", 21, UI.MUTED)
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(hint)
+	var verified := bool(u.get("verified", false))
+	var banned := bool(u.get("banned", false))
+	var uid := str(u.id)
+	card.add_child(UI.button("إلغاء التوثيق" if verified else "توثيق الحساب", func():
+		_pager_do(await Api.dev_set_verified(uid, not verified), "verified", not verified), "gold", "badge-check"))
+	if str(u.get("role", "")) != "developer":
+		card.add_child(UI.button("رفع الحظر" if banned else "حظر المستخدم", func():
+			_pager_do(await Api.dev_set_banned(uid, not banned), "banned", not banned), "soft", "ban"))
+	card.add_child(UI.button("إغلاق", func(): pager.queue_free(), "ghost"))
+	if dir != 0:
+		card.position.x = 500 * dir
+		card.modulate.a = 0.0
+		var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tw.tween_property(card, "position:x", 0.0, 0.25)
+		tw.tween_property(card, "modulate:a", 1.0, 0.25)
+
+func _pager_do(ok: bool, key: String, val: bool) -> void:
+	UI.toast("تم" if ok else "تعذر تنفيذ الإجراء")
+	if ok:
+		users_cache[pager_i][key] = val
+		_pager_render(0)
+		_load_users()
+		_load_stats()
+
+func _pager_input(e: InputEvent) -> void:
+	if e is InputEventScreenDrag or e is InputEventMouseMotion:
+		if dragging:
+			drag_x += e.relative.x
+	elif e is InputEventScreenTouch or e is InputEventMouseButton:
+		if e.pressed:
+			dragging = true
+			drag_x = 0.0
+		elif dragging:
+			dragging = false
+			if absf(drag_x) > 110.0 and not users_cache.is_empty():
+				var d := -1 if drag_x > 0 else 1
+				pager_i = (pager_i + d + users_cache.size()) % users_cache.size()
+				_pager_render(-d)

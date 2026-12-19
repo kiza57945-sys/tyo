@@ -176,13 +176,38 @@ func conv_from_row(c: Dictionary) -> Dictionary:
 			_: last = str(c.get("last_body", ""))
 	return {"id": str(c.id), "kind": kind, "is_group": kind != "direct", "title": title,
 		"display_name": title, "username": str(other.get("username", title)),
-		"avatar_url": other.get("avatar_url", null), "is_bot": other.get("is_bot", false),
+		"avatar_url": (c.get("avatar_url") if kind != "direct" else other.get("avatar_url", null)), "is_bot": other.get("is_bot", false),
 		"verified": other.get("verified", false), "role": other.get("role", "user"),
 		"other_id": str(other.get("id", "")), "bio": other.get("bio", null),
 		"description": c.get("description", null), "handle": c.get("handle", null),
 		"is_public": c.get("is_public", false), "my_role": str(c.get("my_role", "member")),
 		"members": int(c.get("members", 0)), "unread": int(c.get("unread", 0)),
 		"last": last, "time": str(c.get("last_at", ""))}
+
+## كود دعوة المحادثة (للمالك/المشرف). يرجع "" عند الفشل
+func invite_code(conv: String, reset := false) -> String:
+	var d = await rpc_data("invite_code_for", {"conv": conv, "reset": reset})
+	return str(d) if d != null else ""
+
+## انضمام بكود دعوة. يرجع {id,...} أو {} عند الفشل
+func join_by_invite(code: String) -> Dictionary:
+	var d = await rpc_data("join_by_invite", {"code": code})
+	return d if typeof(d) == TYPE_DICTIONARY else {}
+
+## يرفع صورة مجموعة/قناة ويحفظها. يرجع "" أو رسالة خطأ
+func upload_conv_avatar(conv: String, jpg: PackedByteArray) -> String:
+	var path := "/storage/v1/object/avatars/%s/avatar.jpg" % conv
+	var res: Dictionary = await _upload(path, jpg)
+	if res.code == 401 and refresh_token != "" and await refresh():
+		res = await _upload(path, jpg)
+	if res.code == 0:
+		return "تعذر الاتصال بالإنترنت"
+	if not res.ok:
+		return "تعذر رفع الصورة"
+	var url := "%s/storage/v1/object/public/avatars/%s/avatar.jpg?v=%d" % [URL, conv, int(Time.get_unix_time_from_system())]
+	if not await rpc_ok("set_conversation_avatar", {"conv": conv, "url": url}):
+		return "تم رفع الصورة لكن تعذر حفظها"
+	return url
 
 func start_direct(other_id: String) -> String:
 	var r: Dictionary = await call_api(HTTPClient.METHOD_POST, "/rest/v1/rpc/start_direct_chat", {"other_user": other_id})

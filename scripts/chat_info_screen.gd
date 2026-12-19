@@ -45,7 +45,8 @@ func _ready() -> void:
 	pad.add_child(v)
 
 	var c := CenterContainer.new()
-	c.add_child(UI.avatar(conv, 170))
+	avatar_node = UI.avatar(conv, 170)
+	c.add_child(avatar_node)
 	v.add_child(c)
 	title_box = VBoxContainer.new()
 	title_box.add_theme_constant_override("separation", 6)
@@ -64,6 +65,43 @@ func _ready() -> void:
 		members_list.add_theme_constant_override("separation", 0)
 		v.add_child(members_list)
 		_load_members()
+
+var photo_node: Node
+var avatar_node: Control
+
+func _pick_photo() -> void:
+	if photo_node == null:
+		photo_node = Photo.new()
+		photo_node.mode = "avatar"
+		add_child(photo_node)
+		photo_node.picked.connect(_on_conv_photo)
+	photo_node.pick()
+
+func _on_conv_photo(jpg: PackedByteArray, preview: Image) -> void:
+	UI.toast("جارٍ رفع الصورة…")
+	var r: String = await Api.upload_conv_avatar(str(conv.id), jpg)
+	if not is_inside_tree():
+		return
+	if r.begins_with("http"):
+		conv["avatar_url"] = r
+		if is_instance_valid(avatar_node):
+			avatar_node.set_texture(ImageTexture.create_from_image(preview))
+		UI.toast("تم تغيير الصورة")
+	else:
+		UI.toast(r)
+
+func _share_invite() -> void:
+	var code: String = await Api.invite_code(str(conv.id))
+	if code == "":
+		UI.toast("تعذر إنشاء رابط الدعوة")
+		return
+	var text := "انضم إلى «%s» في ZenoChat\nكود الدعوة: %s\n(القائمة ⋮ ← الانضمام بكود)" % [conv.get("title", ""), code]
+	DisplayServer.clipboard_set(text)
+	UI.sheet("رابط الدعوة", [
+		{"text": "نسخ الدعوة (تم النسخ ✓)  " + code, "icon": "copy", "cb": func(): DisplayServer.clipboard_set(text); UI.toast("تم النسخ")},
+		{"text": "إنشاء كود جديد (يبطل القديم)", "icon": "refresh-cw", "cb": func():
+			var c2: String = await Api.invite_code(str(conv.id), true)
+			UI.toast("الكود الجديد: " + c2 if c2 != "" else "تعذر التجديد")}])
 
 func back() -> void:
 	closed.emit()
@@ -102,6 +140,8 @@ func _render_actions() -> void:
 	if k != "direct" and _can_manage():
 		actions_box.add_child(UI.button("إضافة أعضاء", func(): open_people.emit(), "gold", "user-plus"))
 		actions_box.add_child(UI.button("تعديل الاسم والوصف", _edit, "soft", "pencil"))
+		actions_box.add_child(UI.button("تغيير الصورة", _pick_photo, "soft", "image"))
+		actions_box.add_child(UI.button("رابط الدعوة", _share_invite, "soft", "link"))
 	if k == "direct" and Api.is_dev() and str(conv.get("other_id", "")) != "":
 		actions_box.add_child(UI.button("أدوات المطوّر", func(): _dev_sheet(str(conv.other_id), str(conv.title), bool(conv.get("verified", false)), false), "soft", "shield-check"))
 	if k != "direct" and my_role != "owner":

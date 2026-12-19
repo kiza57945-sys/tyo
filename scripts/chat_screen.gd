@@ -29,6 +29,34 @@ var nodes := {}
 var fast_until := 0.0
 var idle_since := 0.0
 var loader: Control
+var outbox: Array = []   # رسائل بانتظار الإنترنت: {text, node}
+
+func _cache_path() -> String:
+	return "user://m_%s.json" % str(conv.id)
+
+func _save_cache(fresh: Array) -> void:
+	var old: Array = []
+	var f := FileAccess.open(_cache_path(), FileAccess.READ)
+	if f != null:
+		var d = JSON.parse_string(f.get_as_text())
+		if typeof(d) == TYPE_ARRAY:
+			old = d
+	old.append_array(fresh)
+	if old.size() > 80:
+		old = old.slice(old.size() - 80)
+	var w := FileAccess.open(_cache_path(), FileAccess.WRITE)
+	if w != null:
+		w.store_string(JSON.stringify(old))
+
+func _load_cache() -> void:
+	var f := FileAccess.open(_cache_path(), FileAccess.READ)
+	if f == null:
+		return
+	var d = JSON.parse_string(f.get_as_text())
+	if typeof(d) == TYPE_ARRAY and not d.is_empty():
+		show_messages(d, false)
+		if is_instance_valid(loader):
+			loader.queue_free()
 
 func _ready() -> void:
 	trigger_re.compile(ZENO_TRIGGER)
@@ -78,6 +106,7 @@ func _ready() -> void:
 	timer.start()
 	if str(conv.get("prefill", "")) != "" and input != null:
 		input.text = str(conv.prefill)
+	_load_cache()
 	_poll()
 
 func _subtitle() -> String:
@@ -221,6 +250,8 @@ func _poll() -> void:
 	if polling:
 		return
 	polling = true
+	if not outbox.is_empty():
+		await _flush_outbox()
 	var fresh: Array = await Api.fetch_messages(str(conv.id), last_id)
 	polling = false
 	if not is_inside_tree():
@@ -236,9 +267,10 @@ func _poll() -> void:
 	timer.wait_time = 0.8 if now < fast_until else (1.5 if now - idle_since < 60.0 else 3.5)
 	if fresh.is_empty():
 		return
+	_save_cache(fresh)
 	show_messages(fresh)
 
-func show_messages(fresh: Array) -> void:
+func show_messages(fresh: Array, animate := true) -> void:
 	var stick: bool = scroll.scroll_vertical >= scroll.get_v_scroll_bar().max_value - scroll.size.y - 80 or last_id == 0
 	for m in fresh:
 		last_id = maxi(last_id, int(m.id))
@@ -250,6 +282,8 @@ func show_messages(fresh: Array) -> void:
 		var node := _bubble(m)
 		nodes[int(m.id)] = node
 		msgs.add_child(node)
+		if animate and last_id > 0 and int(m.id) > 0 and fresh.size() < 6:
+			_pop_in(node)
 	if last_id > marked_id and is_inside_tree():
 		marked_id = last_id
 		Api.mark_read(str(conv.id), last_id)
@@ -258,6 +292,28 @@ func show_messages(fresh: Array) -> void:
 		await get_tree().process_frame
 		if is_inside_tree():
 			scroll.scroll_vertical = int(scroll.get_v_scroll_bar().max_value)
+
+func _pop_in(node: Control) -> void:
+	node.modulate.a = 0.0
+	var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(node, "modulate:a", 1.0, 0.25)
+
+func _flush_outbox() -> void:
+	var pending := outbox.duplicate()
+	outbox.clear()
+	for o in pending:
+		if not is_instance_valid(o.node):
+			continue
+		var id: int = await Api.send_message(str(conv.id), o.text)
+		if id > 0:
+			o.node.modulate = Color.WHITE
+			nodes[id] = o.node
+			if _triggers_zeno(o.text):
+				_set_zeno_waiting(true)
+				Api.ask_zeno(id)
+		else:
+			outbox.append(o)
+			break
 
 func _set_zeno_waiting(on: bool) -> void:
 	zeno_until = Time.get_unix_time_from_system() + 150.0 if on else 0.0
@@ -301,10 +357,9 @@ func _send() -> void:
 			Api.ask_zeno(id)
 		_poll()
 	else:
-		node.queue_free()
-		if is_inside_tree() and input.text == "":
-			input.text = text
-		UI.toast("تعذر إرسال الرسالة، تأكد من الإنترنت")
+		node.modulate = Color(1, 1, 1, 0.45)
+		outbox.append({"text": text, "node": node})
+		UI.toast("لا يوجد اتصال، ستُرسل الرسالة تلقائياً لاحقاً")
 
 func _scroll_bottom() -> void:
 	await get_tree().process_frame
