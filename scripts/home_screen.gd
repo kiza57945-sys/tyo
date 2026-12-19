@@ -421,9 +421,12 @@ func _build_channels() -> Control:
 	top.add_theme_constant_override("margin_right", 24)
 	top.add_theme_constant_override("margin_top", 6)
 	top.add_theme_constant_override("margin_bottom", 14)
+	var tv := VBoxContainer.new()
+	tv.add_theme_constant_override("separation", 12)
+	top.add_child(tv)
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 12)
-	top.add_child(hb)
+	tv.add_child(hb)
 	var t := UI.label("القنوات العامة", 32, UI.TEXT)
 	t.add_theme_font_override("font", UI.font_black)
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -431,6 +434,15 @@ func _build_channels() -> Control:
 	var mk := UI.button("إنشاء قناة", func(): open_new_channel.emit(), "gold", "plus")
 	mk.custom_minimum_size = Vector2(0, 68)
 	hb.add_child(mk)
+	var jr := HBoxContainer.new()
+	jr.add_theme_constant_override("separation", 10)
+	var je := UI.field("الصق رابط دعوة للانضمام")
+	je.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	jr.add_child(je)
+	var jb := UI.button("انضم", func(): _join_link(je), "soft", "paperclip")
+	jb.custom_minimum_size = Vector2(0, 68)
+	jr.add_child(jb)
+	tv.add_child(jr)
 	v.add_child(top)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -441,6 +453,14 @@ func _build_channels() -> Control:
 	channel_list.add_theme_constant_override("separation", 0)
 	scroll.add_child(channel_list)
 	return v
+
+func _join_link(edit: LineEdit) -> void:
+	var c: Dictionary = await Api.join_by_link(edit.text)
+	if c.is_empty():
+		UI.toast("رابط غير صالح")
+		return
+	edit.text = ""
+	open_chat.emit(c)
 
 func _load_channels() -> void:
 	chan_seq += 1

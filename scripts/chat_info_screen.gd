@@ -99,6 +99,8 @@ func _render_actions() -> void:
 	for ch in actions_box.get_children():
 		ch.queue_free()
 	var k := _kind()
+	if k != "direct" and (_can_manage() or (k == "channel" and conv.get("handle") != null)):
+		actions_box.add_child(UI.button("مشاركة رابط الدعوة", _share_link, "soft", "copy"))
 	if k != "direct" and _can_manage():
 		actions_box.add_child(UI.button("إضافة أعضاء", func(): open_people.emit(), "gold", "user-plus"))
 		actions_box.add_child(UI.button("تعديل الاسم والوصف", _edit, "soft", "pencil"))
@@ -232,6 +234,14 @@ func _dev_do(ok: bool) -> void:
 		_load_members()
 
 # ---------------------------------------------------------------- إجراءات
+
+func _share_link() -> void:
+	var link: String = await Api.invite_link(str(conv.id))
+	if link == "":
+		UI.toast("تعذر إنشاء الرابط")
+		return
+	DisplayServer.clipboard_set("انضم إلى «%s» على ZenoChat:\n%s" % [conv.get("title", ""), link])
+	UI.toast("نُسخ الرابط، الصقه وأرسله لمن تريد")
 
 func _edit() -> void:
 	var layer := Control.new()

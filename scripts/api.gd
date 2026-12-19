@@ -228,6 +228,24 @@ func discover_channels(q: String) -> Array:
 	var d = await rpc_data("discover_channels", {"q": q})
 	return d if typeof(d) == TYPE_ARRAY else []
 
+## رابط الدعوة للمجموعة/القناة (المشرف ينشئه، وأعضاء القناة العامة يقرؤونه)
+func invite_link(conv_id: String, reset := false) -> String:
+	var d = await rpc_data("get_invite", {"conv": conv_id, "reset": reset})
+	return "zenochat://join/%s" % str(d) if d != null else ""
+
+## الانضمام برابط أو رمز دعوة. يرجع المحادثة جاهزة للفتح أو {}
+func join_by_link(text: String) -> Dictionary:
+	var code := text.strip_edges().rstrip("/").get_slice("/", text.strip_edges().rstrip("/").get_slice_count("/") - 1)
+	if code.length() < 6:
+		return {}
+	var d = await rpc_data("join_by_code", {"code": code})
+	if d == null:
+		return {}
+	for c in await my_conversations():
+		if str(c.id) == str(d):
+			return c
+	return {}
+
 func join_channel(id: String) -> bool:
 	return await rpc_ok("join_channel", {"conv": id})
 
