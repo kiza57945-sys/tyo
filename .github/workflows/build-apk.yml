@@ -80,4 +80,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest build/majlis.apk --title "ZenoChat APK" --notes "Debug APK, built automatically." --target "$GITHUB_SHA"
+          (cd build && zip -9 ZenoChat.zip majlis.apk)
+          cp build/majlis.apk build/ZenoChat.apk
+          gh release create latest build/ZenoChat.apk build/ZenoChat.zip --title "ZenoChat APK" --notes "Debug APK, built automatically." --target "$GITHUB_SHA"
