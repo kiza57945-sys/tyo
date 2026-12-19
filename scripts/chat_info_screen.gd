@@ -45,7 +45,8 @@ func _ready() -> void:
 	pad.add_child(v)
 
 	var c := CenterContainer.new()
-	c.add_child(UI.avatar(conv, 170))
+	avatar_node = UI.avatar(conv, 170)
+	c.add_child(avatar_node)
 	v.add_child(c)
 	title_box = VBoxContainer.new()
 	title_box.add_theme_constant_override("separation", 6)
@@ -64,6 +65,76 @@ func _ready() -> void:
 		members_list.add_theme_constant_override("separation", 0)
 		v.add_child(members_list)
 		_load_members()
+
+var photo_node: Node
+var avatar_node: Control
+
+func _pick_photo() -> void:
+	if photo_node == null:
+		photo_node = Photo.new()
+		photo_node.mode = "avatar"
+		add_child(photo_node)
+		photo_node.picked.connect(_on_conv_photo)
+	photo_node.pick()
+
+func _on_conv_photo(jpg: PackedByteArray, preview: Image) -> void:
+	UI.toast("جارٍ رفع الصورة…")
+	var r: String = await Api.upload_conv_avatar(str(conv.id), jpg)
+	if not is_inside_tree():
+		return
+	if r.begins_with("http"):
+		conv["avatar_url"] = r
+		if is_instance_valid(avatar_node):
+			avatar_node.set_texture(ImageTexture.create_from_image(preview))
+		UI.toast("تم تغيير الصورة")
+	else:
+		UI.toast(r)
+
+func _report() -> void:
+	var tid := str(conv.other_id)
+	var mk := func(why: String) -> Dictionary:
+		return {"text": why, "icon": "ban", "danger": true, "cb": func():
+			if await Api.report_user(tid, why, str(conv.id)):
+				UI.toast("تم إرسال البلاغ، شكراً لك")
+			else:
+				UI.toast("تعذر إرسال البلاغ")}
+	UI.sheet("سبب البلاغ", [mk.call("رسائل مزعجة (سبام)"), mk.call("إساءة أو تحرّش"), mk.call("احتيال أو انتحال"), mk.call("محتوى غير لائق")])
+
+func _pol(key: String) -> String:
+	return str(conv.get(key, "admins" if key != "send_policy" else "all"))
+
+func _settings() -> void:
+	var lab := func(v: String) -> String: return "الجميع" if v == "all" else "المشرفون فقط"
+	var flip := func(v: String) -> String: return "admins" if v == "all" else "all"
+	var cid := str(conv.id)
+	var s := _pol("send_policy")
+	var e := _pol("edit_policy")
+	var a := _pol("add_policy")
+	var save := func(ns: String, ne: String, na: String):
+		if await Api.set_group_settings(cid, ns, ne, na):
+			conv["send_policy"] = ns
+			conv["edit_policy"] = ne
+			conv["add_policy"] = na
+			_settings()
+		else:
+			UI.toast("تعذر الحفظ")
+	UI.sheet("اضغط على أي خيار لتبديله", [
+		{"text": "إرسال الرسائل: " + lab.call(s), "icon": "message-square", "cb": func(): save.call(flip.call(s), e, a)},
+		{"text": "تعديل إعدادات المجموعة: " + lab.call(e), "icon": "pencil", "cb": func(): save.call(s, flip.call(e), a)},
+		{"text": "إضافة أعضاء: " + lab.call(a), "icon": "user-plus", "cb": func(): save.call(s, e, flip.call(a))}])
+
+func _share_invite() -> void:
+	var code: String = await Api.invite_code(str(conv.id))
+	if code == "":
+		UI.toast("تعذر إنشاء رابط الدعوة")
+		return
+	var text := "انضم إلى «%s» في ZenoChat\nhttps://kiza57945-sys.github.io/join/?c=%s\nكود الدعوة: %s\n(القائمة ⋮ ← الانضمام بكود)" % [conv.get("title", ""), code, code]
+	DisplayServer.clipboard_set(text)
+	UI.sheet("رابط الدعوة", [
+		{"text": "نسخ الدعوة (تم النسخ ✓)  " + code, "icon": "copy", "cb": func(): DisplayServer.clipboard_set(text); UI.toast("تم النسخ")},
+		{"text": "إنشاء كود جديد (يبطل القديم)", "icon": "refresh-cw", "cb": func():
+			var c2: String = await Api.invite_code(str(conv.id), true)
+			UI.toast("الكود الجديد: " + c2 if c2 != "" else "تعذر التجديد")}])
 
 func back() -> void:
 	closed.emit()
@@ -99,14 +170,21 @@ func _render_actions() -> void:
 	for ch in actions_box.get_children():
 		ch.queue_free()
 	var k := _kind()
-	if k != "direct" and (_can_manage() or (k == "channel" and conv.get("handle") != null)):
-		actions_box.add_child(UI.button("مشاركة رابط الدعوة", _share_link, "soft", "copy"))
-	if k != "direct" and _can_manage():
-		actions_box.add_child(UI.button("إعادة توليد الرابط (إبطال القديم)", func(): UI.confirm("سيتوقف الرابط القديم عن العمل ويُنسخ رابط جديد. متابعة؟", "إعادة توليد", _reset_link), "soft", "refresh-cw"))
+	var all_edit: bool = k != "direct" and str(conv.get("edit_policy", "admins")) == "all"
+	var all_add: bool = k == "group" and str(conv.get("add_policy", "admins")) == "all"
+	if k != "direct" and (_can_manage() or all_add):
 		actions_box.add_child(UI.button("إضافة أعضاء", func(): open_people.emit(), "gold", "user-plus"))
+	if k != "direct" and (_can_manage() or all_edit):
 		actions_box.add_child(UI.button("تعديل الاسم والوصف", _edit, "soft", "pencil"))
+		actions_box.add_child(UI.button("تغيير الصورة", _pick_photo, "soft", "image"))
+	if k != "direct" and _can_manage():
+		actions_box.add_child(UI.button("رابط الدعوة", _share_invite, "soft", "link"))
+		if k == "group":
+			actions_box.add_child(UI.button("إعدادات المجموعة والصلاحيات", _settings, "soft", "settings"))
 	if k == "direct" and Api.is_dev() and str(conv.get("other_id", "")) != "":
 		actions_box.add_child(UI.button("أدوات المطوّر", func(): _dev_sheet(str(conv.other_id), str(conv.title), bool(conv.get("verified", false)), false), "soft", "shield-check"))
+	if k == "direct" and str(conv.get("other_id", "")) != "" and not bool(conv.get("is_bot", false)) and str(conv.get("role", "")) != "developer":
+		actions_box.add_child(_danger("إبلاغ عن المستخدم", "ban", _report))
 	if k != "direct" and my_role != "owner":
 		actions_box.add_child(_danger("مغادرة", "log-out", func(): UI.confirm("مغادرة «%s»؟" % conv.get("title", ""), "مغادرة", _leave)))
 	if (k != "direct" and my_role == "owner") or Api.is_dev():
@@ -235,22 +313,6 @@ func _dev_do(ok: bool) -> void:
 		_load_members()
 
 # ---------------------------------------------------------------- إجراءات
-
-func _share_link() -> void:
-	var link: String = await Api.invite_link(str(conv.id))
-	if link == "":
-		UI.toast("تعذر إنشاء الرابط")
-		return
-	DisplayServer.clipboard_set("انضم إلى «%s» على ZenoChat:\n%s" % [conv.get("title", ""), link])
-	UI.toast("نُسخ الرابط، الصقه وأرسله لمن تريد")
-
-func _reset_link() -> void:
-	var link: String = await Api.invite_link(str(conv.id), true)
-	if link == "":
-		UI.toast("تعذر إعادة التوليد")
-		return
-	DisplayServer.clipboard_set("انضم إلى «%s» على ZenoChat:\n%s" % [conv.get("title", ""), link])
-	UI.toast("أُبطل الرابط القديم ونُسخ الجديد")
 
 func _edit() -> void:
 	var layer := Control.new()

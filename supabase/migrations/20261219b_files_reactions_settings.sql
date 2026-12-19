@@ -1,0 +1,1 @@
+-- applied via MCP: files_reactions_group_settings

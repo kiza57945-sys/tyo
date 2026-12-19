@@ -29,12 +29,49 @@ var nodes := {}
 var fast_until := 0.0
 var idle_since := 0.0
 var loader: Control
+var rx_boxes := {}
+var rec_btn: Button
+var rec: VoiceRec
+var rec_timer: Timer
+var audio_player: AudioStreamPlayer
+var audio_cache := {}
+var playing_path := ""
+var msg_data := {}
+var rx_tick := 0
+var outbox: Array = []   # رسائل بانتظار الإنترنت: {text, node}
+
+func _cache_path() -> String:
+	return "user://m_%s.json" % str(conv.id)
+
+func _save_cache(fresh: Array) -> void:
+	var old: Array = []
+	var f := FileAccess.open(_cache_path(), FileAccess.READ)
+	if f != null:
+		var d = JSON.parse_string(f.get_as_text())
+		if typeof(d) == TYPE_ARRAY:
+			old = d
+	old.append_array(fresh)
+	if old.size() > 80:
+		old = old.slice(old.size() - 80)
+	var w := FileAccess.open(_cache_path(), FileAccess.WRITE)
+	if w != null:
+		w.store_string(JSON.stringify(old))
+
+func _load_cache() -> void:
+	var f := FileAccess.open(_cache_path(), FileAccess.READ)
+	if f == null:
+		return
+	var d = JSON.parse_string(f.get_as_text())
+	if typeof(d) == TYPE_ARRAY and not d.is_empty():
+		show_messages(d, false)
+		if is_instance_valid(loader):
+			loader.queue_free()
 
 func _ready() -> void:
 	trigger_re.compile(ZENO_TRIGGER)
 	var kind := str(conv.get("kind", "direct"))
 	var role := str(conv.get("my_role", "member"))
-	can_post = kind != "channel" or role == "owner" or role == "admin"
+	can_post = (kind != "channel" and str(conv.get("send_policy", "all")) == "all") or role == "owner" or role == "admin"
 	photo = Photo.new()
 	photo.mode = "media"
 	add_child(photo)
@@ -61,6 +98,17 @@ func _ready() -> void:
 	msgs.add_theme_constant_override("separation", 10)
 	pad.add_child(msgs)
 
+	pin_bar = Button.new()
+	pin_bar.flat = true
+	pin_bar.visible = false
+	pin_bar.clip_text = true
+	pin_bar.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	pin_bar.custom_minimum_size.y = 64
+	pin_bar.add_theme_font_size_override("font_size", 22)
+	pin_bar.add_theme_stylebox_override("normal", UI.box(UI.CARD, 0))
+	col.add_child(pin_bar)
+	col.move_child(pin_bar, 1)
+	_render_pin()
 	zeno_label = UI.label("  Zeno AI يكتب…", 22, UI.CYAN)
 	zeno_label.visible = false
 	col.add_child(zeno_label)
@@ -78,6 +126,7 @@ func _ready() -> void:
 	timer.start()
 	if str(conv.get("prefill", "")) != "" and input != null:
 		input.text = str(conv.prefill)
+	_load_cache()
 	_poll()
 
 func _subtitle() -> String:
@@ -123,6 +172,11 @@ func _header() -> Control:
 	sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tv.add_child(sub)
 	inner.add_child(tv)
+	if str(conv.get("kind", "direct")) == "direct" and not bool(conv.get("is_bot", false)) and str(conv.get("username", "")) != Api.ZENO_USERNAME:
+		head.add_child(UI.icon_button("phone", func():
+			var cm = get_tree().get_first_node_in_group("call_manager")
+			if cm != null:
+				cm.start(conv)))
 	head.add_child(UI.icon_button("info", func(): open_info.emit(conv)))
 	return head_bg
 
@@ -134,7 +188,7 @@ func _footer() -> Control:
 	fst.set_content_margin_all(12)
 	foot_bg.add_theme_stylebox_override("panel", fst)
 	if not can_post:
-		var l := UI.label("هذه القناة للقراءة فقط، المشرفون وحدهم ينشرون فيها", 23, UI.MUTED)
+		var l := UI.label("المشرفون وحدهم يرسلون هنا" if str(conv.get("kind", "")) != "channel" else "هذه القناة للقراءة فقط، المشرفون وحدهم ينشرون فيها", 23, UI.MUTED)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		l.custom_minimum_size.y = 76
 		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -143,7 +197,9 @@ func _footer() -> Control:
 	var foot := HBoxContainer.new()
 	foot.add_theme_constant_override("separation", 8)
 	foot_bg.add_child(foot)
-	foot.add_child(_round_btn("paperclip", func(): photo.pick()))
+	foot.add_child(_round_btn("paperclip", func(): UI.sheet("إرفاق", [
+		{"text": "صورة", "icon": "image", "cb": func(): photo.pick()},
+		{"text": "ملف (pdf, zip, docx, mp3…)", "icon": "file-text", "cb": _pick_file}])))
 	input = UI.field("اكتب رسالة")
 	input.custom_minimum_size.y = 76
 	input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -152,6 +208,8 @@ func _footer() -> Control:
 	input.add_theme_stylebox_override("focus", UI.box(UI.CARD, 38, UI.GOLD, 1))
 	input.text_submitted.connect(func(_t): _send())
 	foot.add_child(input)
+	rec_btn = _round_btn("mic", _toggle_rec)
+	foot.add_child(rec_btn)
 	foot.add_child(_round_btn("sticker", _toggle_stickers))
 	send_btn = UI.button("", _send, "gold", "send")
 	send_btn.custom_minimum_size = Vector2(76, 76)
@@ -221,8 +279,13 @@ func _poll() -> void:
 	if polling:
 		return
 	polling = true
+	if not outbox.is_empty():
+		await _flush_outbox()
 	var fresh: Array = await Api.fetch_messages(str(conv.id), last_id)
 	polling = false
+	rx_tick += 1
+	if rx_tick % 4 == 0:
+		_refresh_reactions()
 	if not is_inside_tree():
 		return
 	if is_instance_valid(loader):
@@ -236,9 +299,11 @@ func _poll() -> void:
 	timer.wait_time = 0.8 if now < fast_until else (1.5 if now - idle_since < 60.0 else 3.5)
 	if fresh.is_empty():
 		return
+	_save_cache(fresh)
 	show_messages(fresh)
+	_refresh_reactions()
 
-func show_messages(fresh: Array) -> void:
+func show_messages(fresh: Array, animate := true) -> void:
 	var stick: bool = scroll.scroll_vertical >= scroll.get_v_scroll_bar().max_value - scroll.size.y - 80 or last_id == 0
 	for m in fresh:
 		last_id = maxi(last_id, int(m.id))
@@ -249,7 +314,10 @@ func show_messages(fresh: Array) -> void:
 			_set_zeno_waiting(false)
 		var node := _bubble(m)
 		nodes[int(m.id)] = node
+		msg_data[int(m.id)] = m
 		msgs.add_child(node)
+		if animate and last_id > 0 and int(m.id) > 0 and fresh.size() < 6:
+			_pop_in(node)
 	if last_id > marked_id and is_inside_tree():
 		marked_id = last_id
 		Api.mark_read(str(conv.id), last_id)
@@ -258,6 +326,118 @@ func show_messages(fresh: Array) -> void:
 		await get_tree().process_frame
 		if is_inside_tree():
 			scroll.scroll_vertical = int(scroll.get_v_scroll_bar().max_value)
+
+func _refresh_reactions() -> void:
+	var ids: Array = []
+	for k in nodes.keys():
+		if int(k) > 0:
+			ids.append(int(k))
+	ids.sort()
+	if ids.size() > 40:
+		ids = ids.slice(ids.size() - 40)
+	var rx: Dictionary = await Api.reactions(ids)
+	if not is_inside_tree():
+		return
+	var mine: String = Api.me.get("id", "")
+	for mid in rx_boxes.keys():
+		var box = rx_boxes[mid]
+		if not is_instance_valid(box):
+			continue
+		for c in box.get_children():
+			c.queue_free()
+		var d: Dictionary = rx.get(int(mid), {})
+		box.visible = not d.is_empty()
+		for e in d.keys():
+			var users: Array = d[e]
+			var chip := Button.new()
+			chip.text = "%s %d" % [e, users.size()]
+			chip.focus_mode = Control.FOCUS_NONE
+			chip.add_theme_font_size_override("font_size", 20)
+			var on := mine in users
+			chip.add_theme_stylebox_override("normal", UI.box(Color(UI.CYAN, 0.35) if on else Color(1, 1, 1, 0.12), 20))
+			chip.add_theme_stylebox_override("pressed", UI.box(Color(UI.CYAN, 0.5), 20))
+			chip.add_theme_stylebox_override("hover", UI.box(Color(1, 1, 1, 0.2), 20))
+			var em: String = e
+			var mm: int = int(mid)
+			chip.pressed.connect(func():
+				await Api.react(mm, em)
+				_refresh_reactions())
+			box.add_child(chip)
+
+func _react_picker(mid: int) -> void:
+	var layer := Control.new()
+	layer.z_index = 160
+	layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.55)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.gui_input.connect(func(e):
+		if e is InputEventMouseButton and e.pressed:
+			layer.queue_free())
+	layer.add_child(dim)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UI.box(UI.PANEL, 44, UI.LINE, 1))
+	panel.set_anchors_preset(Control.PRESET_CENTER)
+	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+	panel.add_child(row)
+	for e in ["👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "👏"]:
+		var b := Button.new()
+		b.text = e
+		b.flat = true
+		b.focus_mode = Control.FOCUS_NONE
+		b.add_theme_font_size_override("font_size", 46)
+		b.custom_minimum_size = Vector2(76, 84)
+		var em: String = e
+		b.pressed.connect(func():
+			layer.queue_free()
+			await Api.react(mid, em)
+			_refresh_reactions())
+		row.add_child(b)
+	layer.add_child(panel)
+	panel.scale = Vector2(0.6, 0.6)
+	panel.pivot_offset = Vector2(300, 45)
+	create_tween().tween_property(panel, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	get_tree().root.add_child(layer)
+
+var pin_bar: Button
+
+func _render_pin() -> void:
+	if pin_bar == null:
+		return
+	var pid := int(conv.get("pinned_id", 0))
+	pin_bar.visible = pid > 0
+	if pid > 0:
+		var md: Dictionary = msg_data.get(pid, {})
+		var k := str(md.get("kind", "text"))
+		pin_bar.text = "  📌  " + (str(md.get("body", "")) if k in ["text", "file"] else ("صورة" if k == "image" else "رسالة مثبتة"))
+		pin_bar.pressed.connect(func():
+			if nodes.has(pid) and is_instance_valid(nodes[pid]):
+				scroll.ensure_control_visible(nodes[pid]), CONNECT_ONE_SHOT)
+
+func _pop_in(node: Control) -> void:
+	node.modulate.a = 0.0
+	var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(node, "modulate:a", 1.0, 0.25)
+
+func _flush_outbox() -> void:
+	var pending := outbox.duplicate()
+	outbox.clear()
+	for o in pending:
+		if not is_instance_valid(o.node):
+			continue
+		var id: int = await Api.send_message(str(conv.id), o.text)
+		if id > 0:
+			o.node.modulate = Color.WHITE
+			nodes[id] = o.node
+			if _triggers_zeno(o.text):
+				_set_zeno_waiting(true)
+				Api.ask_zeno(id)
+		else:
+			outbox.append(o)
+			break
 
 func _set_zeno_waiting(on: bool) -> void:
 	zeno_until = Time.get_unix_time_from_system() + 150.0 if on else 0.0
@@ -303,10 +483,9 @@ func _send() -> void:
 			Api.ask_botfather(id)
 		_poll()
 	else:
-		node.queue_free()
-		if is_inside_tree() and input.text == "":
-			input.text = text
-		UI.toast("تعذر إرسال الرسالة، تأكد من الإنترنت")
+		node.modulate = Color(1, 1, 1, 0.45)
+		outbox.append({"text": text, "node": node})
+		UI.toast("لا يوجد اتصال، ستُرسل الرسالة تلقائياً لاحقاً")
 
 func _scroll_bottom() -> void:
 	await get_tree().process_frame
@@ -329,6 +508,123 @@ func _send_sticker(name: String) -> void:
 		_poll()
 	else:
 		UI.toast("تعذر إرسال الملصق")
+
+func _toggle_rec() -> void:
+	if rec != null and (rec.recording or rec_timer.time_left > 0.0):
+		var r: Dictionary = rec.stop() if rec.recording else rec.auto_result
+		rec_timer.stop()
+		input.placeholder_text = "اكتب رسالة"
+		for k in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
+			rec_btn.add_theme_color_override(k, UI.MUTED)
+		if r.is_empty():
+			UI.toast("التسجيل قصير جداً")
+			return
+		_send_audio(r.wav, int(r.seconds))
+		return
+	if rec == null:
+		rec = VoiceRec.new()
+		add_child(rec)
+		rec_timer = Timer.new()
+		rec_timer.wait_time = 0.3
+		rec_timer.timeout.connect(func():
+			if rec.recording:
+				var s := int(rec.elapsed)
+				input.placeholder_text = "● %d:%02d  اضغط الميكروفون للإرسال" % [s / 60, s % 60]
+			else:
+				_toggle_rec())
+		add_child(rec_timer)
+	if not await rec.start():
+		UI.toast("يلزم السماح بالميكروفون")
+		return
+	for k in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
+		rec_btn.add_theme_color_override(k, UI.DANGER)
+	rec_timer.start()
+
+func _send_audio(wav: PackedByteArray, secs: int) -> void:
+	if sending:
+		return
+	sending = true
+	UI.toast("جارٍ إرسال الرسالة الصوتية…")
+	var up: String = await Api.upload_file(str(conv.id), wav, "wav")
+	var id := 0
+	if up != "" and not up.begins_with("!"):
+		id = await Api.send_message(str(conv.id), str(secs), "audio", up)
+	sending = false
+	if not is_inside_tree():
+		return
+	if id > 0:
+		_poll()
+	else:
+		UI.toast("تعذر إرسال الرسالة الصوتية")
+
+func _play_audio(path: String, btn: Button) -> void:
+	if audio_player == null:
+		audio_player = AudioStreamPlayer.new()
+		add_child(audio_player)
+	if playing_path == path and audio_player.playing:
+		audio_player.stop()
+		playing_path = ""
+		btn.icon = UI.icon("play")
+		return
+	var stream: AudioStreamWAV = audio_cache.get(path)
+	if stream == null:
+		btn.disabled = true
+		var u: String = await Api.file_url(path)
+		var bytes: PackedByteArray = await Api.download(u) if u != "" else PackedByteArray()
+		btn.disabled = false
+		stream = VoiceRec.to_stream(bytes)
+		if stream == null:
+			UI.toast("تعذر تشغيل الرسالة")
+			return
+		audio_cache[path] = stream
+	audio_player.stream = stream
+	audio_player.play()
+	playing_path = path
+	btn.icon = UI.icon("square")
+	await audio_player.finished
+	if is_instance_valid(btn):
+		btn.icon = UI.icon("play")
+
+func _pick_file() -> void:
+	if not DisplayServer.has_feature(DisplayServer.FEATURE_NATIVE_DIALOG_FILE):
+		UI.toast("اختيار الملفات غير مدعوم على هذا الجهاز")
+		return
+	var err := DisplayServer.file_dialog_show("اختر ملفاً", "", "", false, DisplayServer.FILE_DIALOG_MODE_OPEN_FILE,
+		PackedStringArray(["*.pdf,*.zip,*.txt,*.doc,*.docx,*.xls,*.xlsx,*.pptx,*.mp3,*.m4a,*.ogg,*.mp4;ملفات"]),
+		func(ok: bool, paths: PackedStringArray, _f: int):
+			if ok and not paths.is_empty():
+				_send_file.call_deferred(paths[0]))
+	if err != OK:
+		UI.toast("تعذر فتح الملفات")
+
+func _send_file(path: String) -> void:
+	if sending:
+		return
+	var bytes := FileAccess.get_file_as_bytes(path)
+	if bytes.is_empty():
+		UI.toast("تعذر قراءة الملف")
+		return
+	sending = true
+	UI.toast("جارٍ رفع الملف…")
+	var up: String = await Api.upload_file(str(conv.id), bytes, path.get_extension())
+	var id := 0
+	if up != "" and not up.begins_with("!"):
+		id = await Api.send_message(str(conv.id), path.get_file().substr(0, 150), "file", up)
+	sending = false
+	if not is_inside_tree():
+		return
+	if id > 0:
+		_poll()
+	else:
+		UI.toast(up.substr(1) if up.begins_with("!") else "تعذر إرسال الملف")
+
+func _open_file(path: String) -> void:
+	UI.toast("جارٍ تجهيز الملف…")
+	var u: String = await Api.file_url(path)
+	if u == "":
+		UI.toast("تعذر فتح الملف")
+		return
+	OS.shell_open(u)
 
 func _on_photo(jpg: PackedByteArray, _preview: Image) -> void:
 	if sending:
@@ -424,6 +720,42 @@ func _bubble_content(m: Dictionary, mine: bool, grouped: bool, prof, kind: Strin
 	if kind == "image":
 		inner.add_child(_image_view(str(m.get("media_path", "")), 440))
 	var body_text := str(m.get("body", ""))
+	if kind == "audio":
+		var ab := Button.new()
+		ab.flat = true
+		ab.custom_minimum_size = Vector2(330, 84)
+		ab.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		ab.icon = UI.icon("play")
+		ab.expand_icon = false
+		ab.add_theme_constant_override("icon_max_width", 44)
+		ab.add_theme_constant_override("h_separation", 16)
+		var secs := int(str(m.get("body", "0")))
+		ab.text = "رسالة صوتية  %d:%02d" % [secs / 60, secs % 60]
+		ab.add_theme_font_size_override("font_size", 24)
+		for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
+			ab.add_theme_color_override(k, UI.INK if mine else UI.TEXT)
+		var ap := str(m.get("media_path", ""))
+		ab.pressed.connect(func(): _play_audio(ap, ab))
+		inner.add_child(ab)
+		body_text = ""
+	if kind == "file":
+		var fb := Button.new()
+		fb.flat = true
+		fb.custom_minimum_size = Vector2(420, 84)
+		fb.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		fb.icon = UI.icon("file-text")
+		fb.expand_icon = false
+		fb.add_theme_constant_override("icon_max_width", 44)
+		fb.add_theme_constant_override("h_separation", 14)
+		fb.text = body_text
+		fb.clip_text = true
+		fb.add_theme_font_size_override("font_size", 24)
+		for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
+			fb.add_theme_color_override(k, UI.INK if mine else UI.TEXT)
+		var mp := str(m.get("media_path", ""))
+		fb.pressed.connect(func(): _open_file(mp))
+		inner.add_child(fb)
+		body_text = ""
 	if body_text != "" and not (kind == "image" and body_text == ""):
 		var body := UI.label(body_text, 26, UI.INK if mine else UI.TEXT)
 		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -433,6 +765,11 @@ func _bubble_content(m: Dictionary, mine: bool, grouped: bool, prof, kind: Strin
 	var tm := UI.label(UI.local_hm(str(m.get("created_at", ""))), 17, Color(UI.INK, 0.65) if mine else UI.MUTED)
 	tm.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	inner.add_child(tm)
+	var rb := HFlowContainer.new()
+	rb.add_theme_constant_override("h_separation", 6)
+	rb.visible = false
+	inner.add_child(rb)
+	rx_boxes[int(m.get("id", -1))] = rb
 	return bubble
 
 func _sticker_content(m: Dictionary, mine: bool, grouped: bool, prof) -> Control:
@@ -541,6 +878,17 @@ func _attach_hold(node: Control, m: Dictionary, mine: bool) -> void:
 
 func _message_menu(m: Dictionary, mine: bool) -> void:
 	var items := []
+	if int(m.id) > 0:
+		var rid := int(m.id)
+		items.append({"text": "تفاعل", "icon": "smile", "cb": func(): _react_picker(rid)})
+		if str(conv.get("my_role", "member")) in ["owner", "admin"] or Api.is_dev():
+			var pinned := int(conv.get("pinned_id", 0)) == rid
+			items.append({"text": "إلغاء التثبيت" if pinned else "تثبيت الرسالة", "icon": "pin", "cb": func():
+				if await Api.pin_message(str(conv.id), null if pinned else rid):
+					conv["pinned_id"] = 0 if pinned else rid
+					_render_pin()
+				else:
+					UI.toast("تعذر التثبيت")})
 	var txt := str(m.get("body", ""))
 	if str(m.get("kind", "text")) == "text" and txt != "":
 		items.append({"text": "نسخ النص", "icon": "copy", "cb": func(): DisplayServer.clipboard_set(txt)})

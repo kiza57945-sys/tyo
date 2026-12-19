@@ -111,6 +111,7 @@ func _ready() -> void:
 		inner.add_child(d)
 	if not bool(Api.me.get("is_bot", false)):
 		inner.add_child(UI.button("بوتاتي", func(): open_bots.emit(), "soft", "bot"))
+	inner.add_child(UI.button("المظهر والإشعارات", _look_menu, "soft", "settings"))
 	inner.add_child(UI.button("تسجيل الخروج", _logout, "soft", "log-out"))
 
 func back() -> void:
@@ -149,6 +150,44 @@ func _save() -> void:
 		closed.emit()
 	else:
 		UI.toast(err)
+
+var bg_photo: Node
+
+func _look_menu() -> void:
+	var snd := bool(UI.pref("sound", true))
+	var vib := bool(UI.pref("vibrate", true))
+	UI.sheet("المظهر والإشعارات", [
+		{"text": "الثيم (الألوان)", "icon": "settings", "cb": _theme_menu},
+		{"text": "خلفية من المعرض", "icon": "image", "cb": _pick_bg},
+		{"text": "إزالة الخلفية المخصصة", "icon": "trash-2", "cb": func():
+			get_tree().current_scene.clear_bg()
+			UI.toast("تمت إزالة الخلفية")},
+		{"text": "صوت الإشعارات: " + ("مفعّل" if snd else "معطّل"), "icon": "bell", "cb": func():
+			UI.set_pref("sound", not snd)
+			_look_menu()},
+		{"text": "الاهتزاز: " + ("مفعّل" if vib else "معطّل"), "icon": "bell", "cb": func():
+			UI.set_pref("vibrate", not vib)
+			_look_menu()}])
+
+func _theme_menu() -> void:
+	var items := []
+	var cur := str(UI.pref("theme", "ocean"))
+	for k in UI.THEME_NAMES.keys():
+		var key: String = k
+		items.append({"text": UI.THEME_NAMES[k] + ("  ✓" if key == cur else ""), "icon": "palette", "cb": func():
+			UI.apply_theme(key)
+			get_tree().reload_current_scene()})
+	UI.sheet("اختر الثيم", items)
+
+func _pick_bg() -> void:
+	if bg_photo == null:
+		bg_photo = Photo.new()
+		bg_photo.mode = "media"
+		add_child(bg_photo)
+		bg_photo.picked.connect(func(_jpg: PackedByteArray, img: Image):
+			get_tree().current_scene.set_bg_image(img)
+			UI.toast("تم تغيير الخلفية"))
+	bg_photo.pick()
 
 func _logout() -> void:
 	Api.logout()

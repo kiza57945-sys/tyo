@@ -13,31 +13,71 @@ const DevScreen := preload("res://scripts/dev_screen.gd")
 
 var screen: Control
 var booting := true
+var notifier: Notifier
+var bg_tex: Texture2D
 var splash: Control
 var home_tab := 0  # تبويب الرئيسية الأخير، لنعود إليه
 
 func _ready() -> void:
 	theme = UI.theme
+	add_child(CallManager.new())
+	notifier = Notifier.new()
+	notifier.main = self
+	add_child(notifier)
+	_load_bg()
 	get_tree().quit_on_go_back = false
 	layout_direction = Control.LAYOUT_DIRECTION_LTR
 	splash = _make_splash()
 	add_child(splash)
 	var t0 := Time.get_ticks_msec()
-	var ok: bool = Api.load_session() and await Api.load_me() and not bool(Api.me.get("banned", false))
+	var ok: bool = Api.load_session() and await Api.load_me()
 	# نُبقي الشاشة ثانية على الأقل ليظهر المشهد المتحرك
 	var left := 1100 - (Time.get_ticks_msec() - t0)
 	if left > 0:
 		await get_tree().create_timer(left / 1000.0).timeout
 	booting = false
 	splash.queue_free()
-	if ok:
+	if ok and bool(Api.me.get("banned", false)):
+		go_banned()
+	elif ok:
 		go_home()
 		_check_deep_link()
 	else:
 		Api.logout()
 		go_auth()
 
+func go_banned() -> void:
+	var s := BanScreen.new()
+	s.logout.connect(func():
+		Api.logout()
+		go_auth())
+	show_screen(s)
+
+func _load_bg() -> void:
+	bg_tex = null
+	if str(UI.pref("bg", "default")) == "image" and FileAccess.file_exists("user://bg.jpg"):
+		var img := Image.load_from_file("user://bg.jpg")
+		if img != null and not img.is_empty():
+			bg_tex = ImageTexture.create_from_image(img)
+	queue_redraw()
+
+func set_bg_image(img: Image) -> void:
+	img.save_jpg("user://bg.jpg", 0.85)
+	UI.set_pref("bg", "image")
+	_load_bg()
+
+func clear_bg() -> void:
+	UI.set_pref("bg", "default")
+	_load_bg()
+
 func _draw() -> void:
+	if bg_tex != null:
+		var ts := bg_tex.get_size()
+		var sc := maxf(size.x / ts.x, size.y / ts.y)
+		var dsz := ts * sc
+		draw_texture_rect(bg_tex, Rect2((size - dsz) / 2.0, dsz), false)
+		draw_rect(Rect2(Vector2.ZERO, size), Color(UI.BG, 0.62))
+		return
 	# خلفية متدرجة ليلية مع توهج أزرق علوي كما في هوية التطبيق
 	var top := UI.BG2.darkened(0.15)
 	var pts := PackedVector2Array([Vector2.ZERO, Vector2(size.x, 0), size, Vector2(0, size.y)])
@@ -110,6 +150,8 @@ func _notification(what: int) -> void:
 			get_tree().quit()
 
 func show_screen(node: Control) -> void:
+	if notifier != null:
+		notifier.open_conv_id = ""
 	if screen:
 		screen.queue_free()
 	screen = node
@@ -139,6 +181,7 @@ func go_chat(conv: Dictionary) -> void:
 	s.closed.connect(go_home)
 	s.open_info.connect(go_info)
 	show_screen(s)
+	notifier.open_conv_id = str(conv.get("id", ""))
 
 func go_info(conv: Dictionary) -> void:
 	var s := InfoScreen.new()

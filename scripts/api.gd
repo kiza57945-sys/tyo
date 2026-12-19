@@ -175,16 +175,96 @@ func conv_from_row(c: Dictionary) -> Dictionary:
 		match lk:
 			"image": last = "📷 صورة"
 			"sticker": last = "🙂 ملصق"
+			"audio": last = "🎤 رسالة صوتية"
+			"file": last = "📎 " + str(c.get("last_body", "ملف"))
 			_: last = str(c.get("last_body", ""))
 	return {"id": str(c.id), "kind": kind, "is_group": kind != "direct", "title": title,
 		"display_name": title, "username": str(other.get("username", title)),
-		"avatar_url": other.get("avatar_url", null), "is_bot": other.get("is_bot", false),
+		"avatar_url": (c.get("avatar_url") if kind != "direct" else other.get("avatar_url", null)), "is_bot": other.get("is_bot", false),
 		"verified": other.get("verified", false), "role": other.get("role", "user"),
 		"other_id": str(other.get("id", "")), "bio": other.get("bio", null),
 		"description": c.get("description", null), "handle": c.get("handle", null),
-		"is_public": c.get("is_public", false), "my_role": str(c.get("my_role", "member")),
+		"is_public": c.get("is_public", false), "send_policy": str(c.get("send_policy", "all")), "edit_policy": str(c.get("edit_policy", "admins")), "add_policy": str(c.get("add_policy", "admins")), "pinned_id": int(c.get("pinned_id")) if c.get("pinned_id") != null else 0, "my_role": str(c.get("my_role", "member")),
 		"members": int(c.get("members", 0)), "unread": int(c.get("unread", 0)),
 		"last": last, "time": str(c.get("last_at", ""))}
+
+## كود دعوة المحادثة (للمالك/المشرف). يرجع "" عند الفشل
+func invite_code(conv: String, reset := false) -> String:
+	var d = await rpc_data("invite_code_for", {"conv": conv, "reset": reset})
+	return str(d) if d != null else ""
+
+## انضمام بكود دعوة. يرجع {id,...} أو {} عند الفشل
+func join_by_invite(code: String) -> Dictionary:
+	var d = await rpc_data("join_by_invite", {"code": code})
+	return d if typeof(d) == TYPE_DICTIONARY else {}
+
+## يرفع صورة مجموعة/قناة ويحفظها. يرجع "" أو رسالة خطأ
+func upload_conv_avatar(conv: String, jpg: PackedByteArray) -> String:
+	var path := "/storage/v1/object/avatars/%s/avatar.jpg" % conv
+	var res: Dictionary = await _upload(path, jpg)
+	if res.code == 401 and refresh_token != "" and await refresh():
+		res = await _upload(path, jpg)
+	if res.code == 0:
+		return "تعذر الاتصال بالإنترنت"
+	if not res.ok:
+		return "تعذر رفع الصورة"
+	var url := "%s/storage/v1/object/public/avatars/%s/avatar.jpg?v=%d" % [URL, conv, int(Time.get_unix_time_from_system())]
+	if not await rpc_ok("set_conversation_avatar", {"conv": conv, "url": url}):
+		return "تم رفع الصورة لكن تعذر حفظها"
+	return url
+
+const FILE_TYPES := {"pdf": "application/pdf", "zip": "application/zip", "txt": "text/plain", "doc": "application/msword",
+	"docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "xls": "application/vnd.ms-excel",
+	"xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+	"pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+	"wav": "audio/wav", "mp3": "audio/mpeg", "m4a": "audio/mp4", "ogg": "audio/ogg", "mp4": "video/mp4"}
+
+## يرفع ملفاً (حتى 20MB). يرجع المسار أو "" أو يرجع نصاً يبدأ بـ "!" للخطأ
+func upload_file(conv: String, bytes: PackedByteArray, ext: String) -> String:
+	ext = ext.to_lower()
+	if not FILE_TYPES.has(ext):
+		return "!هذا النوع غير مدعوم (pdf, zip, txt, docx, xlsx, pptx, mp3, mp4)"
+	if bytes.size() > 50 * 1024 * 1024:
+		return "!الحد الأقصى للملف 50MB"
+	var path := "%s/%s-%d.%s" % [conv, me.get("id", ""), int(Time.get_unix_time_from_system() * 1000), ext]
+	var res: Dictionary = await _upload("/storage/v1/object/chat-media/" + path, bytes, false, FILE_TYPES[ext])
+	if res.code == 401 and refresh_token != "" and await refresh():
+		res = await _upload("/storage/v1/object/chat-media/" + path, bytes, false, FILE_TYPES[ext])
+	return path if res.ok else ""
+
+## رابط مؤقت (10 دقائق) لتنزيل ملف خاص
+func file_url(path: String) -> String:
+	var r: Dictionary = await call_api(HTTPClient.METHOD_POST, "/storage/v1/object/sign/chat-media/" + path, {"expiresIn": 600})
+	if r.ok and typeof(r.data) == TYPE_DICTIONARY and r.data.has("signedURL"):
+		var u := str(r.data.signedURL)
+		return URL + ("/storage/v1" if not u.begins_with("/storage") else "") + u
+	return ""
+
+func react(mid: int, emoji: String) -> bool:
+	return await rpc_ok("react", {"mid": mid, "e": emoji})
+
+## تفاعلات رسائل: {message_id: {emoji: [user_ids]}}
+func reactions(ids: Array) -> Dictionary:
+	if ids.is_empty():
+		return {}
+	var path := "/rest/v1/message_reactions?select=message_id,emoji,user_id&message_id=in.(%s)" % ",".join(PackedStringArray(ids.map(func(i): return str(i))))
+	var r: Dictionary = await call_api(HTTPClient.METHOD_GET, path)
+	var out := {}
+	if r.ok and typeof(r.data) == TYPE_ARRAY:
+		for x in r.data:
+			var k := int(x.message_id)
+			if not out.has(k):
+				out[k] = {}
+			if not out[k].has(x.emoji):
+				out[k][x.emoji] = []
+			out[k][x.emoji].append(str(x.user_id))
+	return out
+
+func set_group_settings(conv: String, send_p: String, edit_p: String, add_p: String) -> bool:
+	return await rpc_ok("set_group_settings", {"conv": conv, "send_p": send_p, "edit_p": edit_p, "add_p": add_p})
+
+func pin_message(conv: String, mid) -> bool:
+	return await rpc_ok("pin_message", {"conv": conv, "mid": mid})
 
 func start_direct(other_id: String) -> String:
 	var r: Dictionary = await call_api(HTTPClient.METHOD_POST, "/rest/v1/rpc/start_direct_chat", {"other_user": other_id})
@@ -228,12 +308,7 @@ func discover_channels(q: String) -> Array:
 	var d = await rpc_data("discover_channels", {"q": q})
 	return d if typeof(d) == TYPE_ARRAY else []
 
-## رابط الدعوة للمجموعة/القناة (المشرف ينشئه، وأعضاء القناة العامة يقرؤونه)
-func invite_link(conv_id: String, reset := false) -> String:
-	var d = await rpc_data("get_invite", {"conv": conv_id, "reset": reset})
-	return "https://kiza57945-sys.github.io/join/?c=%s" % str(d) if d != null else ""
-
-## الانضمام برابط أو رمز دعوة. يرجع المحادثة جاهزة للفتح أو {}
+## الانضمام برابط (https أو zenochat://) أو كود. يرجع المحادثة جاهزة للفتح أو {}
 func join_by_link(text: String) -> Dictionary:
 	var code := text.strip_edges()
 	if code.contains("c="):
@@ -242,11 +317,11 @@ func join_by_link(text: String) -> Dictionary:
 		code = code.rstrip("/").get_slice("/", code.rstrip("/").get_slice_count("/") - 1)
 	if code.length() < 6:
 		return {}
-	var d = await rpc_data("join_by_code", {"code": code})
-	if d == null:
+	var r: Dictionary = await join_by_invite(code)
+	if r.is_empty():
 		return {}
 	for c in await my_conversations():
-		if str(c.id) == str(d):
+		if str(c.id) == str(r.id):
 			return c
 	return {}
 
@@ -413,11 +488,11 @@ func upload_avatar(jpg: PackedByteArray) -> String:
 	me["avatar_url"] = url
 	return ""
 
-func _upload(path: String, bytes: PackedByteArray, upsert := true) -> Dictionary:
+func _upload(path: String, bytes: PackedByteArray, upsert := true, ctype := "image/jpeg") -> Dictionary:
 	var http := HTTPRequest.new()
 	http.timeout = 40.0
 	add_child(http)
-	var headers := ["apikey: " + KEY, "Authorization: Bearer " + access, "Content-Type: image/jpeg", "x-upsert: " + ("true" if upsert else "false")]
+	var headers := ["apikey: " + KEY, "Authorization: Bearer " + access, "Content-Type: " + ctype, "x-upsert: " + ("true" if upsert else "false")]
 	var err := http.request_raw(URL + path, headers, HTTPClient.METHOD_POST, bytes)
 	if err != OK:
 		http.queue_free()
@@ -494,3 +569,58 @@ func _bots_call(body: Dictionary) -> Dictionary:
 ## صورة محادثة خاصة (تتطلب أن تكون عضواً)
 func fetch_media(path: String) -> Texture2D:
 	return await fetch_image("%s/storage/v1/object/authenticated/chat-media/%s" % [URL, path], true)
+
+# ---------------------------------------------------------------- المكالمات
+
+func start_call(conv: String) -> Dictionary:
+	var r: Dictionary = await call_api(HTTPClient.METHOD_POST, "/rest/v1/rpc/start_call", {"conv": conv})
+	if r.ok and r.data != null:
+		return {"id": str(r.data)}
+	var m := _err_text(r)
+	if m.contains("busy"):
+		return {"err": "أحد الطرفين في مكالمة الآن"}
+	return {"err": "تعذر بدء المكالمة"}
+
+func answer_call(id: String) -> bool:
+	return await rpc_ok("answer_call", {"cid": id})
+
+func end_call(id: String) -> void:
+	await rpc_ok("end_call", {"cid": id})
+
+func incoming_call() -> Dictionary:
+	var d = await rpc_data("incoming_call")
+	return d if typeof(d) == TYPE_DICTIONARY else {}
+
+func call_status(id: String) -> String:
+	var r: Dictionary = await call_api(HTTPClient.METHOD_GET, "/rest/v1/calls?id=eq.%s&select=status" % id)
+	if r.ok and typeof(r.data) == TYPE_ARRAY and r.data.size() > 0:
+		return str(r.data[0].status)
+	return ""
+
+# ---------------------------------------------------------------- بلاغات وحظر
+
+func report_user(target: String, why: String, conv: String) -> bool:
+	var body := {"target": target, "why": why}
+	if conv != "":
+		body["conv"] = conv
+	return await rpc_ok("report_user", body)
+
+func dev_ban_requests() -> Array:
+	var d = await rpc_data("dev_ban_requests")
+	return d if typeof(d) == TYPE_ARRAY else []
+
+func dev_resolve_ban(rid: int, approve: bool) -> bool:
+	return await rpc_ok("dev_resolve_ban_request", {"rid": rid, "approve": approve})
+
+## تنزيل ملف من رابط (مثل رابط موقّع). يرجع بايتات فارغة عند الفشل
+func download(url: String) -> PackedByteArray:
+	var http := HTTPRequest.new()
+	http.timeout = 60.0
+	http.accept_gzip = false
+	add_child(http)
+	if http.request(url) != OK:
+		http.queue_free()
+		return PackedByteArray()
+	var res: Array = await http.request_completed
+	http.queue_free()
+	return res[3] if res[0] == HTTPRequest.RESULT_SUCCESS and res[1] == 200 else PackedByteArray()
