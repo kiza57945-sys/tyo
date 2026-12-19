@@ -38,6 +38,12 @@ var audio_cache := {}
 var playing_path := ""
 var msg_data := {}
 var rx_tick := 0
+var reply_id := 0
+var edit_id := 0
+var ctx_bar: Control
+var ctx_label: Label
+var peer_read := 0
+var ticks := {}
 var outbox: Array = []   # رسائل بانتظار الإنترنت: {text, node}
 
 func _cache_path() -> String:
@@ -194,9 +200,25 @@ func _footer() -> Control:
 		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		foot_bg.add_child(l)
 		return foot_bg
+	var wrap := VBoxContainer.new()
+	wrap.add_theme_constant_override("separation", 8)
+	foot_bg.add_child(wrap)
+	var cb := PanelContainer.new()
+	cb.add_theme_stylebox_override("panel", UI.box(UI.CARD, 16))
+	cb.visible = false
+	ctx_bar = cb
+	var ch := HBoxContainer.new()
+	cb.add_child(ch)
+	ctx_label = UI.label("", 22, UI.MUTED)
+	ctx_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ctx_label.clip_text = true
+	ctx_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	ch.add_child(ctx_label)
+	ch.add_child(UI.icon_button("x", _clear_ctx))
+	wrap.add_child(cb)
 	var foot := HBoxContainer.new()
 	foot.add_theme_constant_override("separation", 8)
-	foot_bg.add_child(foot)
+	wrap.add_child(foot)
 	foot.add_child(_round_btn("paperclip", func(): UI.sheet("إرفاق", [
 		{"text": "صورة", "icon": "image", "cb": func(): photo.pick()},
 		{"text": "ملف (pdf, zip, docx, mp3…)", "icon": "file-text", "cb": _pick_file}])))
@@ -286,6 +308,8 @@ func _poll() -> void:
 	rx_tick += 1
 	if rx_tick % 4 == 0:
 		_refresh_reactions()
+	if rx_tick % 3 == 0:
+		_refresh_peer()
 	if not is_inside_tree():
 		return
 	if is_instance_valid(loader):
@@ -457,17 +481,30 @@ func _send() -> void:
 	var text := input.text.strip_edges()
 	if text == "":
 		return
+	if edit_id > 0:
+		var eid := edit_id
+		_clear_ctx()
+		input.text = ""
+		if await Api.edit_message(eid, text) and msg_data.has(eid):
+			msg_data[eid]["body"] = text
+			msg_data[eid]["edited_at"] = Time.get_datetime_string_from_system(true) + "Z"
+			_rebuild(eid)
+		else:
+			UI.toast("تعذر تعديل الرسالة")
+		return
+	var rid := reply_id
+	_clear_ctx()
 	input.text = ""
 	UI.send_anim(send_btn)
 	fast_until = Time.get_unix_time_from_system() + 20.0
 	# تظهر الرسالة فوراً ثم تُثبَّت عند رد الخادم
 	var temp := {"id": -1, "body": text, "kind": "text", "sender_id": Api.me.get("id", ""), "profiles": null,
-		"created_at": Time.get_datetime_string_from_system(true) + "Z"}
+		"reply_to": rid if rid > 0 else null, "created_at": Time.get_datetime_string_from_system(true) + "Z"}
 	var node := _bubble(temp)
 	node.modulate = Color(1, 1, 1, 0.65)
 	msgs.add_child(node)
 	_scroll_bottom()
-	var id: int = await Api.send_message(str(conv.id), text)
+	var id: int = await Api.send_message(str(conv.id), text, "text", "", rid)
 	if not is_instance_valid(node):
 		return
 	if id > 0:
@@ -476,6 +513,9 @@ func _send() -> void:
 			node.queue_free()  # سبقنا الاستطلاع وأضافها
 		else:
 			nodes[id] = node
+			temp["id"] = id
+			msg_data[id] = temp
+			_rebuild(id)
 		if _triggers_zeno(text):
 			_set_zeno_waiting(true)
 			Api.ask_zeno(id)
@@ -486,6 +526,54 @@ func _send() -> void:
 		node.modulate = Color(1, 1, 1, 0.45)
 		outbox.append({"text": text, "node": node})
 		UI.toast("لا يوجد اتصال، ستُرسل الرسالة تلقائياً لاحقاً")
+
+func _clear_ctx() -> void:
+	reply_id = 0
+	edit_id = 0
+	if is_instance_valid(ctx_bar):
+		ctx_bar.visible = false
+
+func _preview(m: Dictionary) -> String:
+	match str(m.get("kind", "text")):
+		"image": return "📷 صورة"
+		"sticker": return "🙂 ملصق"
+		"audio": return "🎤 رسالة صوتية"
+		"file": return "📎 " + str(m.get("body", ""))
+	return str(m.get("body", "")).replace("\n", " ")
+
+func _set_ctx(text: String) -> void:
+	if is_instance_valid(ctx_bar) and is_instance_valid(ctx_label):
+		ctx_label.text = text
+		ctx_bar.visible = true
+		if is_instance_valid(input):
+			input.grab_focus()
+
+func _rebuild(mid: int) -> void:
+	if not nodes.has(mid) or not is_instance_valid(nodes[mid]) or not msg_data.has(mid):
+		return
+	var old: Control = nodes[mid]
+	var n := _bubble(msg_data[mid])
+	msgs.add_child(n)
+	msgs.move_child(n, old.get_index())
+	old.queue_free()
+	nodes[mid] = n
+
+func _update_ticks() -> void:
+	for mid in ticks.keys():
+		var lb = ticks[mid]
+		if not is_instance_valid(lb):
+			ticks.erase(mid)
+			continue
+		var base: String = lb.get_meta("base", "")
+		lb.text = base + ("  ✓✓" if int(mid) <= peer_read else "  ✓")
+
+func _refresh_peer() -> void:
+	if str(conv.get("kind", "direct")) != "direct":
+		return
+	var v := await Api.peer_read(str(conv.id))
+	if v != peer_read and is_inside_tree():
+		peer_read = v
+		_update_ticks()
 
 func _scroll_bottom() -> void:
 	await get_tree().process_frame
@@ -717,6 +805,23 @@ func _bubble_content(m: Dictionary, mine: bool, grouped: bool, prof, kind: Strin
 	if not mine and grouped and prof != null:
 		inner.add_child(UI.name_row(str(prof.display_name), 21, bool(prof.get("verified", false)),
 			str(prof.get("role", "")) == "developer", UI.tone(str(prof.get("username", prof.display_name))).lightened(0.35)))
+	if m.get("reply_to") != null and int(m.get("reply_to")) > 0:
+		var q := PanelContainer.new()
+		var qs := UI.box(Color(0, 0, 0, 0.18), 10)
+		qs.border_width_left = 5
+		qs.border_color = UI.CYAN
+		qs.set_content_margin_all(8)
+		q.add_theme_stylebox_override("panel", qs)
+		var qt := "↩ رسالة"
+		var src = msg_data.get(int(m.get("reply_to")), null)
+		if src != null:
+			qt = _preview(src)
+		var ql := UI.label(qt.substr(0, 80), 20, Color(UI.INK, 0.8) if mine else UI.MUTED)
+		ql.clip_text = true
+		ql.autowrap_mode = TextServer.AUTOWRAP_OFF
+		ql.custom_minimum_size.x = 260
+		q.add_child(ql)
+		inner.add_child(q)
 	if kind == "image":
 		inner.add_child(_image_view(str(m.get("media_path", "")), 440))
 	var body_text := str(m.get("body", ""))
@@ -762,9 +867,16 @@ func _bubble_content(m: Dictionary, mine: bool, grouped: bool, prof, kind: Strin
 		var want := UI.font.get_string_size(body_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x + 26.0
 		body.custom_minimum_size.x = clampf(want, 40.0, 470.0 if kind == "text" else 440.0)
 		inner.add_child(body)
-	var tm := UI.label(UI.local_hm(str(m.get("created_at", ""))), 17, Color(UI.INK, 0.65) if mine else UI.MUTED)
+	var tbase := UI.local_hm(str(m.get("created_at", "")))
+	if m.get("edited_at") != null:
+		tbase += "  · معدّلة"
+	var tm := UI.label(tbase, 17, Color(UI.INK, 0.65) if mine else UI.MUTED)
 	tm.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	inner.add_child(tm)
+	if mine and int(m.get("id", -1)) > 0 and str(conv.get("kind", "direct")) == "direct":
+		tm.set_meta("base", tbase)
+		tm.text = tbase + ("  ✓✓" if int(m.id) <= peer_read else "  ✓")
+		ticks[int(m.id)] = tm
 	var rb := HFlowContainer.new()
 	rb.add_theme_constant_override("h_separation", 6)
 	rb.visible = false
@@ -881,6 +993,17 @@ func _message_menu(m: Dictionary, mine: bool) -> void:
 	if int(m.id) > 0:
 		var rid := int(m.id)
 		items.append({"text": "تفاعل", "icon": "smile", "cb": func(): _react_picker(rid)})
+		items.append({"text": "رد", "icon": "send", "cb": func():
+			edit_id = 0
+			reply_id = rid
+			_set_ctx("↩ " + _preview(m))})
+		if mine and str(m.get("kind", "text")) == "text":
+			items.append({"text": "تعديل", "icon": "pencil", "cb": func():
+				reply_id = 0
+				edit_id = rid
+				_set_ctx("✏️ تعديل الرسالة")
+				if is_instance_valid(input):
+					input.text = str(m.get("body", ""))})
 		if str(conv.get("my_role", "member")) in ["owner", "admin"] or Api.is_dev():
 			var pinned := int(conv.get("pinned_id", 0)) == rid
 			items.append({"text": "إلغاء التثبيت" if pinned else "تثبيت الرسالة", "icon": "pin", "cb": func():

@@ -349,6 +349,14 @@ func update_conversation(id: String, new_name: String, desc: String) -> bool:
 func delete_message(mid: int) -> bool:
 	return await rpc_ok("delete_message", {"mid": mid})
 
+func edit_message(mid: int, new_body: String) -> bool:
+	return await rpc_ok("edit_message", {"mid": mid, "new_body": new_body})
+
+## آخر رسالة قرأها الطرف الآخر في محادثة مباشرة (0 لغير ذلك)
+func peer_read(conv: String) -> int:
+	var d = await rpc_data("peer_read", {"conv": conv})
+	return int(d) if d != null else 0
+
 func mark_read(conv: String, up_to: int) -> void:
 	await rpc_ok("mark_read", {"conv": conv, "up_to": up_to})
 
@@ -414,7 +422,7 @@ func dev_set_banned(uid: String, val: bool) -> bool:
 
 ## الرسائل الأحدث من after_id. عند 0 تُجلب آخر 60 رسالة.
 func fetch_messages(conv: String, after_id: int) -> Array:
-	var sel := "id,body,kind,media_path,buttons,created_at,sender_id,profiles(username,display_name,avatar_url,is_bot,verified,role)"
+	var sel := "id,body,kind,media_path,buttons,reply_to,edited_at,created_at,sender_id,profiles(username,display_name,avatar_url,is_bot,verified,role)"
 	var path := "/rest/v1/messages?conversation_id=eq.%s&select=%s" % [conv, sel]
 	if after_id == 0:
 		path += "&order=id.desc&limit=60"
@@ -429,8 +437,10 @@ func fetch_messages(conv: String, after_id: int) -> Array:
 	return arr
 
 ## يرسل رسالة (text/image/sticker). يرجع معرّفها، أو 0 عند الفشل
-func send_message(conv: String, body: String, kind := "text", media_path := "") -> int:
+func send_message(conv: String, body: String, kind := "text", media_path := "", reply_to := 0) -> int:
 	var payload := {"conversation_id": conv, "body": body, "kind": kind}
+	if reply_to > 0:
+		payload["reply_to"] = reply_to
 	if media_path != "":
 		payload["media_path"] = media_path
 	var r: Dictionary = await call_api(HTTPClient.METHOD_POST, "/rest/v1/messages", payload, ["Prefer: return=representation"])
