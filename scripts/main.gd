@@ -46,10 +46,42 @@ func _ready() -> void:
 		go_banned()
 	elif ok:
 		go_home()
+		_check_update()
 		_check_deep_link()
 	else:
 		Api.logout()
 		go_auth()
+
+func _check_update() -> void:
+	var rel: Dictionary = await Api.latest_release()
+	if rel.is_empty() or int(rel.version_code) <= Api.app_code() or Api.app_code() == 0:
+		return
+	var layer := Control.new()
+	layer.theme = UI.theme
+	layer.z_index = 220
+	layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.75)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(dim)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UI.box(UI.PANEL, 28, UI.GOLD, 1))
+	panel.set_anchors_preset(Control.PRESET_CENTER)
+	panel.custom_minimum_size.x = 680
+	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 16)
+	panel.add_child(v)
+	v.add_child(UI.label("تحديث جديد %s 🚀" % str(rel.version_name), 32, UI.TEXT))
+	var n := UI.label(str(rel.notes) if str(rel.notes) != "" else "تحسينات وميزات جديدة", 24, UI.MUTED)
+	n.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(n)
+	v.add_child(UI.button("تحديث الآن", func(): OS.shell_open(str(rel.url)), "gold", "arrow-down"))
+	if not bool(rel.get("force", false)):
+		v.add_child(UI.button("لاحقاً", func(): layer.queue_free(), "ghost"))
+	layer.add_child(panel)
+	get_tree().root.add_child(layer)
 
 func go_banned() -> void:
 	var s := BanScreen.new()

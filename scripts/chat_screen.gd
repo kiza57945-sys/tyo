@@ -30,6 +30,11 @@ var fast_until := 0.0
 var idle_since := 0.0
 var loader: Control
 var rx_boxes := {}
+var oldest_id := 0
+var loading_old := false
+var no_more := false
+var inertia := 0.0
+var initial_done := false
 var rec_btn: Button
 var rec: VoiceRec
 var rec_timer: Timer
@@ -145,6 +150,7 @@ func _ready() -> void:
 	timer.start()
 	if str(conv.get("prefill", "")) != "" and input != null:
 		input.text = str(conv.prefill)
+	_setup_scroll()
 	_load_cache()
 	_poll()
 
@@ -235,6 +241,7 @@ func _footer() -> Control:
 	foot.add_theme_constant_override("separation", 8)
 	wrap.add_child(foot)
 	foot.add_child(_round_btn("paperclip", func(): UI.sheet("إرفاق", [
+		{"text": "كاميرا", "icon": "camera", "cb": _open_camera},
 		{"text": "صورة", "icon": "image", "cb": func(): photo.pick()},
 		{"text": "ملف (pdf, zip, docx, mp3…)", "icon": "file-text", "cb": _pick_file}])))
 	input = UI.field("اكتب رسالة")
@@ -347,6 +354,8 @@ func show_messages(fresh: Array, animate := true) -> void:
 	var stick: bool = scroll.scroll_vertical >= scroll.get_v_scroll_bar().max_value - scroll.size.y - 80 or last_id == 0
 	for m in fresh:
 		last_id = maxi(last_id, int(m.id))
+		if int(m.id) > 0 and (oldest_id == 0 or int(m.id) < oldest_id):
+			oldest_id = int(m.id)
 		if nodes.has(int(m.id)):
 			continue  # أُضيفت فوراً عند الإرسال
 		var prof = m.get("profiles", null)
@@ -366,6 +375,50 @@ func show_messages(fresh: Array, animate := true) -> void:
 		await get_tree().process_frame
 		if is_inside_tree():
 			scroll.scroll_vertical = int(scroll.get_v_scroll_bar().max_value)
+	await get_tree().create_timer(0.4).timeout
+	initial_done = true
+
+func _setup_scroll() -> void:
+	scroll.get_v_scroll_bar().value_changed.connect(func(v: float):
+		if v < 260.0:
+			_load_older())
+	scroll.gui_input.connect(func(e: InputEvent):
+		if e is InputEventScreenDrag:
+			inertia = -e.velocity.y * size.y / maxf(1.0, float(DisplayServer.window_get_size().y))
+		elif e is InputEventScreenTouch and e.pressed:
+			inertia = 0.0)
+
+func _load_older() -> void:
+	if loading_old or no_more or oldest_id <= 0 or not initial_done:
+		return
+	loading_old = true
+	var bar := scroll.get_v_scroll_bar()
+	var old_max := bar.max_value
+	var old_val := scroll.scroll_vertical
+	var older: Array = await Api.fetch_older(str(conv.id), oldest_id)
+	if not is_inside_tree():
+		return
+	if older.size() < 40:
+		no_more = true
+	var idx := 0
+	for m in older:
+		var mid := int(m.id)
+		oldest_id = mini(oldest_id, mid)
+		if nodes.has(mid):
+			continue
+		var node := _bubble(m)
+		nodes[mid] = node
+		msg_data[mid] = m
+		msgs.add_child(node)
+		msgs.move_child(node, idx)
+		idx += 1
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if is_inside_tree():
+		scroll.scroll_vertical = old_val + int(bar.max_value - old_max)
+		inertia = 0.0
+		_refresh_reactions()
+	loading_old = false
 
 func _refresh_reactions() -> void:
 	var ids: Array = []
@@ -544,7 +597,12 @@ func _send() -> void:
 		UI.toast("لا يوجد اتصال، أو أنت محظور من هذا المستخدم. ستُعاد المحاولة تلقائياً")
 
 ## يرفع الشاشة فوق لوحة المفاتيح بدل أن تغطي خانة الكتابة
-func _process(_d: float) -> void:
+func _process(d: float) -> void:
+	if absf(inertia) > 25.0 and scroll != null:
+		scroll.scroll_vertical += int(inertia * d)
+		inertia *= pow(0.06, d)
+	else:
+		inertia = 0.0
 	if col_root == null:
 		return
 	var kb := DisplayServer.virtual_keyboard_get_height()
@@ -761,6 +819,16 @@ func _play_audio(path: String, btn: Button) -> void:
 	await audio_player.finished
 	if is_instance_valid(btn):
 		btn.icon = UI.icon("play")
+
+func _open_camera() -> void:
+	var cam := CameraCapture.new()
+	cam.captured.connect(func(img: Image):
+		var res := Photo.prepare_media(img.save_jpg_to_buffer(0.9))
+		if res.is_empty():
+			UI.toast("تعذر تجهيز الصورة")
+		else:
+			_on_photo(res.jpg, res.image))
+	get_tree().root.add_child(cam)
 
 func _pick_file() -> void:
 	if not DisplayServer.has_feature(DisplayServer.FEATURE_NATIVE_DIALOG_FILE):

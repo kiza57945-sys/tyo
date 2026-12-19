@@ -53,6 +53,7 @@ func _ready() -> void:
 	reports_btn = UI.button("بلاغات تنتظر قرارك", _open_reports, "soft", "ban")
 	v.add_child(reports_btn)
 	_load_reports_count()
+	v.add_child(UI.button("نشر إشعار تحديث", _publish_update, "soft", "arrow-down"))
 	var h := UI.label("الحسابات", 28, UI.TEXT)
 	h.add_theme_font_override("font", UI.font_black)
 	v.add_child(h)
@@ -274,3 +275,40 @@ func _decide(rid: int, t: Dictionary) -> void:
 		{"text": "تجاهل البلاغات", "icon": "check", "cb": func():
 			_do(await Api.dev_resolve_ban(rid, false))
 			_load_reports_count()}])
+
+# ---------------------------------------------------------------- نشر تحديث
+
+func _publish_update() -> void:
+	var layer := Control.new()
+	layer.theme = UI.theme
+	layer.z_index = 220
+	layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.75)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(dim)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UI.box(UI.PANEL, 28, UI.LINE, 1))
+	panel.set_anchors_preset(Control.PRESET_CENTER)
+	panel.custom_minimum_size.x = 700
+	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	panel.add_child(v)
+	v.add_child(UI.label("نشر إشعار تحديث لكل المستخدمين", 28, UI.TEXT))
+	v.add_child(UI.label("يظهر لمن رقم بنائه أقل من %d (بناؤك الحالي)" % Api.app_code(), 21, UI.MUTED))
+	var name_f := UI.field("اسم الإصدار مثل 1.2")
+	var notes_f := UI.field("ما الجديد؟")
+	var url_f := UI.field("رابط التحميل")
+	url_f.text = "https://github.com/kiza57945-sys/tyo/releases/latest/download/ZenoChat.apk"
+	for f in [name_f, notes_f, url_f]:
+		v.add_child(f)
+	v.add_child(UI.button("نشر", func():
+		var ok: bool = await Api.dev_publish_release(Api.app_code(), name_f.text.strip_edges(), notes_f.text.strip_edges(), url_f.text.strip_edges(), false)
+		UI.toast("تم نشر التحديث" if ok else "تعذر النشر")
+		if ok:
+			layer.queue_free(), "gold", "check"))
+	v.add_child(UI.button("إلغاء", func(): layer.queue_free(), "ghost"))
+	layer.add_child(panel)
+	get_tree().root.add_child(layer)

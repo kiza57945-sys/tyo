@@ -61,6 +61,11 @@ jobs:
           PY
           cp ci/zenochat-debug.keystore debug.keystore  # توقيع ثابت: يسمح بالتحديث فوق النسخة المثبتة
 
+      - name: Stamp version
+        run: |
+          echo "${{ github.run_number }}" > version.txt
+          sed -i "s/^version\/code=.*/version\/code=${{ github.run_number }}/" export_presets.cfg
+
       - name: Export APK
         run: |
           mkdir -p build

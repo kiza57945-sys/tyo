@@ -9,7 +9,11 @@ const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers
 const json = (o: unknown, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...CORS, "Content-Type": "application/json" } });
 
 const LIMITS = { text: 40, image: 10 }; // لكل مستخدم في الساعة
-const SYSTEM = `أنت Zeno AI، المساعد الذكي داخل تطبيق ZenoChat. أجب بنفس لغة المستخدم (العربية غالباً)، بأسلوب ودود ومختصر وواضح. إن طُلب منك رسم أو توليد صورة فاقترح استخدام الأمر /imagine متبوعاً بالوصف. لا تدّعِ قدرات لا تملكها.`;
+const systemPrompt = (name: string) => `أنت Zeno AI، المساعد الذكي الرسمي داخل تطبيق المحادثات ZenoChat.
+التاريخ اليوم: ${new Date().toISOString().slice(0, 10)}. اسم محدّثك: ${name}.
+أسلوبك: ودود وذكي وصريح ومختصر. تجيب بنفس لغة المستخدم ولهجته (فصحى أو عامية)، وتبدأ بالجواب مباشرة بلا مقدمات طويلة.
+قواعد: (1) لا تستخدم عناوين Markdown ولا جداول، بل فقرات قصيرة وقوائم بسيطة عند الحاجة، وإيموجي بقدر. (2) للأسئلة المعقدة فكّر خطوة بخطوة ثم أعطِ الخلاصة. (3) في البرمجة قدّم كوداً صحيحاً ومختصراً داخل كتلة كود. (4) إن لم تكن متأكداً فقل ذلك ولا تخترع معلومات أو روابط. (5) لا تعرف أحداثاً بعد تاريخ تدريبك. (6) ترفض بلطف أي محتوى يؤذي أو يخالف القانون.
+قدراتك داخل التطبيق: الإجابة على الأسئلة، وتوليد الصور بكتابة «ارسم …» أو /imagine ثم الوصف، وصنع ملصق بكتابة /sticker ثم الوصف. لا تدّعِ قدرات أخرى.`;
 
 // مفتاح اختياري يرفع حدود الخدمة المجانية: ضعه كسر باسم ZENO_API_KEY (مفتاح Pollinations المجاني من حسابك).
 const API_KEY = Deno.env.get("ZENO_API_KEY");
@@ -22,7 +26,7 @@ type Msg = { role: string; content: string };
 async function chatCompat(base: string, key: string | undefined, model: string, messages: Msg[]): Promise<string> {
   const r = await fetch(base + "/chat/completions", {
     method: "POST", headers: { "Content-Type": "application/json", ...(key ? { Authorization: `Bearer ${key}` } : {}) },
-    body: JSON.stringify({ model, messages, max_tokens: 900 }), signal: AbortSignal.timeout(50_000),
+    body: JSON.stringify({ model, messages, max_tokens: 1000, temperature: 0.7 }), signal: AbortSignal.timeout(50_000),
   });
   if (r.status === 402 || r.status === 429) throw new Error("rate_limited");
   if (!r.ok) throw new Error(`text ${r.status} ${base}`);
@@ -78,7 +82,7 @@ Deno.serve(async (req) => {
 
     const { data: msg } = await admin.from("messages").select("id,conversation_id,sender_id,body,kind").eq("id", message_id).maybeSingle();
     if (!msg || msg.sender_id !== uid || msg.kind !== "text") return json({ ok: false, reason: "not_applicable" });
-    const { data: me } = await admin.from("profiles").select("banned").eq("id", uid).single();
+    const { data: me } = await admin.from("profiles").select("banned,display_name").eq("id", uid).single();
     if (me?.banned) return json({ error: "banned" }, 403);
     const { data: zeno } = await admin.from("profiles").select("id").eq("username", "zeno_ai").single();
     if (!zeno) return json({ error: "zeno missing" }, 500);
@@ -113,14 +117,23 @@ Deno.serve(async (req) => {
     try {
       if (mode === "text") {
         const { data: hist } = await admin.from("messages").select("sender_id,body,kind,profiles(display_name)")
-          .eq("conversation_id", msg.conversation_id).eq("kind", "text").lte("id", msg.id).order("id", { ascending: false }).limit(12);
+          .eq("conversation_id", msg.conversation_id).eq("kind", "text").lte("id", msg.id).order("id", { ascending: false }).limit(20);
         const msgs = (hist ?? []).reverse().map((h: any) => h.sender_id === zeno.id
           ? { role: "assistant", content: h.body }
           : { role: "user", content: (conv?.kind === "direct" ? "" : `${h.profiles?.display_name ?? "مستخدم"}: `) + h.body.replace(ASK, "$1") });
         // آخر رسالة هي سؤال المستخدم الحالي
         msgs[msgs.length - 1] = { role: "user", content: prompt };
-        await say(await textAI([{ role: "system", content: SYSTEM }, ...msgs]));
+        await say(await textAI([{ role: "system", content: systemPrompt(String(me?.display_name ?? "مستخدم")) }, ...msgs]));
       } else {
+        const caption = prompt;
+        // تحسين الوصف: ترجمة وإثراء إلى إنجليزية مفصّلة (فقط إن وُجد مزوّد بمفتاح حتى لا نستهلك حد Pollinations المجاني)
+        if (Deno.env.get("GROQ_API_KEY") || Deno.env.get("GEMINI_API_KEY") || Deno.env.get("OPENROUTER_API_KEY")) {
+          try {
+            prompt = (await textAI([
+              { role: "system", content: "Rewrite the user's image idea as one vivid, detailed English prompt for an image generator (subject, style, lighting, composition). Output only the prompt, max 60 words." },
+              { role: "user", content: prompt }])).slice(0, 500);
+          } catch (_) { /* نكمل بالوصف الأصلي */ }
+        }
         const full = mode === "sticker"
           ? `${prompt}, cute die-cut sticker, thick white outline, flat vector illustration, plain background`
           : prompt;
@@ -128,7 +141,7 @@ Deno.serve(async (req) => {
         const path = `${msg.conversation_id}/zeno-${Date.now()}.jpg`;
         const up = await admin.storage.from("chat-media").upload(path, img, { contentType: "image/jpeg" });
         if (up.error) throw up.error;
-        await admin.from("messages").insert({ conversation_id: msg.conversation_id, sender_id: zeno.id, body: prompt.slice(0, 200), kind: mode === "sticker" ? "sticker" : "image", media_path: path });
+        await admin.from("messages").insert({ conversation_id: msg.conversation_id, sender_id: zeno.id, body: caption.slice(0, 200), kind: mode === "sticker" ? "sticker" : "image", media_path: path });
       }
     } catch (e) {
       console.error("zeno failed", String(e));

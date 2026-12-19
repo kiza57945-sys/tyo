@@ -11,6 +11,25 @@ const MEDIA_SIDE := 1280
 var mode := "avatar"
 
 func pick() -> void:
+	if OS.get_name() == "Android" and await _open_gallery():
+		return
+	_pick_dialog()
+
+func _open_gallery() -> bool:
+	var granted := OS.get_granted_permissions()
+	if not ("android.permission.READ_MEDIA_IMAGES" in granted or "android.permission.READ_EXTERNAL_STORAGE" in granted):
+		OS.request_permissions()
+		await get_tree().on_request_permissions_result
+		granted = OS.get_granted_permissions()
+		if not ("android.permission.READ_MEDIA_IMAGES" in granted or "android.permission.READ_EXTERNAL_STORAGE" in granted):
+			return false
+	var g := GalleryPicker.new()
+	g.picked.connect(func(path: String): _load.call_deferred(path))
+	g.open_files.connect(_pick_dialog)
+	get_tree().root.add_child(g)
+	return true
+
+func _pick_dialog() -> void:
 	if not DisplayServer.has_feature(DisplayServer.FEATURE_NATIVE_DIALOG_FILE):
 		UI.toast("اختيار الصور غير مدعوم على هذا الجهاز")
 		return

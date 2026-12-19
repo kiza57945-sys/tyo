@@ -643,3 +643,31 @@ func download(url: String) -> PackedByteArray:
 	var res: Array = await http.request_completed
 	http.queue_free()
 	return res[3] if res[0] == HTTPRequest.RESULT_SUCCESS and res[1] == 200 else PackedByteArray()
+
+# ---------------------------------------------------------------- التحديثات
+
+## رقم البناء الحالي (يكتبه CI في version.txt)
+func app_code() -> int:
+	var f := FileAccess.open("res://version.txt", FileAccess.READ)
+	return int(f.get_as_text().strip_edges()) if f != null else 0
+
+## أحدث إصدار منشور، أو {} عند الفشل
+func latest_release() -> Dictionary:
+	var r: Dictionary = await call_api(HTTPClient.METHOD_GET, "/rest/v1/app_releases?select=*&order=version_code.desc&limit=1")
+	if r.ok and typeof(r.data) == TYPE_ARRAY and r.data.size() > 0:
+		return r.data[0]
+	return {}
+
+func dev_publish_release(code: int, vname: String, notes: String, link: String, forced: bool) -> bool:
+	return await rpc_ok("dev_publish_release", {"code": code, "vname": vname, "release_notes": notes, "link": link, "forced": forced})
+
+## رسائل أقدم من معرّف معيّن (تصاعدياً)
+func fetch_older(conv: String, before_id: int) -> Array:
+	var sel := "id,body,kind,media_path,buttons,reply_to,edited_at,created_at,sender_id,profiles(username,display_name,avatar_url,is_bot,verified,role)"
+	var path := "/rest/v1/messages?conversation_id=eq.%s&id=lt.%d&select=%s&order=id.desc&limit=40" % [conv, before_id, sel]
+	var r: Dictionary = await call_api(HTTPClient.METHOD_GET, path)
+	if not r.ok or typeof(r.data) != TYPE_ARRAY:
+		return []
+	var arr: Array = r.data
+	arr.reverse()
+	return arr
