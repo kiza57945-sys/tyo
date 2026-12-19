@@ -124,7 +124,8 @@ func _pill(b: Button, filled: bool) -> void:
 	for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
 		b.add_theme_color_override(k, Color.WHITE)
 	b.add_theme_font_size_override("font_size", 30)
-	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.add_theme_constant_override("h_separation", 20)
 	b.add_theme_constant_override("icon_max_width", 38)
 
 func _pill_field(ph: String, secret := false) -> LineEdit:

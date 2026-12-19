@@ -337,6 +337,7 @@ func _render_list() -> void:
 func _row(c: Dictionary) -> Control:
 	var b := Button.new()
 	b.custom_minimum_size.y = 128
+	b.clip_contents = true
 	var flat := StyleBoxFlat.new()
 	flat.bg_color = Color(0, 0, 0, 0)
 	var press := StyleBoxFlat.new()
@@ -368,8 +369,14 @@ func _row(c: Dictionary) -> Control:
 	if c.kind == "group":
 		nr.add_child(UI.icon_rect("users", 26, UI.MUTED))
 	text.add_child(nr)
-	var last := UI.label(str(c.last) if c.last != "" else "ابدأ المحادثة", 23, UI.MUTED if int(c.unread) == 0 else UI.TEXT)
+	var last_txt := str(c.last).replace("\n", " ").replace("\r", " ").strip_edges()
+	if last_txt.length() > 90:
+		last_txt = last_txt.substr(0, 90)
+	var last := UI.label(last_txt if last_txt != "" else "ابدأ المحادثة", 23, UI.MUTED if int(c.unread) == 0 else UI.TEXT)
 	last.clip_text = true
+	last.autowrap_mode = TextServer.AUTOWRAP_OFF
+	last.max_lines_visible = 1
+	last.custom_minimum_size.x = 10
 	last.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	last.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	text.add_child(last)

@@ -16,27 +16,39 @@ const API_KEY = Deno.env.get("ZENO_API_KEY");
 const authHeaders = (): Record<string, string> => (API_KEY ? { Authorization: `Bearer ${API_KEY}` } : {});
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function textAI(messages: { role: string; content: string }[]): Promise<string> {
-  // الطبقة المجانية بلا مفتاح: ردّ واحد كل 45 ثانية لكل شبكة (مشتركة بين كل المستخدمين) → ننتظر ونعيد مرة أو مرتين.
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const r = await fetch("https://text.pollinations.ai/openai", {
-      method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() },
-      body: JSON.stringify({ model: "openai-fast", messages }), signal: AbortSignal.timeout(60_000),
-    });
-    if (r.status === 402 || r.status === 429) {
-      const t = await r.text();
-      const wait = Math.min(46, Number(t.match(/after (\d+)s/)?.[1] ?? 20) + 1);
-      console.error("text rate-limited, waiting", wait);
-      if (attempt < 2) { await sleep(wait * 1000); continue; }
-      throw new Error("rate_limited");
+// سلسلة مزوّدين: أول مزوّد له مفتاح يُجرَّب أولاً، ثم التالي، وأخيراً Pollinations بلا مفتاح.
+// أسرار اختيارية: GROQ_API_KEY ، GEMINI_API_KEY ، OPENROUTER_API_KEY (+ GROQ_MODEL / GEMINI_MODEL / OPENROUTER_MODEL)
+type Msg = { role: string; content: string };
+async function chatCompat(base: string, key: string | undefined, model: string, messages: Msg[]): Promise<string> {
+  const r = await fetch(base + "/chat/completions", {
+    method: "POST", headers: { "Content-Type": "application/json", ...(key ? { Authorization: `Bearer ${key}` } : {}) },
+    body: JSON.stringify({ model, messages, max_tokens: 900 }), signal: AbortSignal.timeout(50_000),
+  });
+  if (r.status === 402 || r.status === 429) throw new Error("rate_limited");
+  if (!r.ok) throw new Error(`text ${r.status} ${base}`);
+  const t = (await r.json())?.choices?.[0]?.message?.content;
+  if (!t) throw new Error("empty");
+  return String(t).trim().slice(0, 3800);
+}
+
+async function textAI(messages: Msg[]): Promise<string> {
+  const chain: (() => Promise<string>)[] = [];
+  const g = Deno.env.get("GROQ_API_KEY");
+  if (g) chain.push(() => chatCompat("https://api.groq.com/openai/v1", g, Deno.env.get("GROQ_MODEL") ?? "llama-3.3-70b-versatile", messages));
+  const gm = Deno.env.get("GEMINI_API_KEY");
+  if (gm) chain.push(() => chatCompat("https://generativelanguage.googleapis.com/v1beta/openai", gm, Deno.env.get("GEMINI_MODEL") ?? "gemini-2.5-flash", messages));
+  const or = Deno.env.get("OPENROUTER_API_KEY");
+  if (or) chain.push(() => chatCompat("https://openrouter.ai/api/v1", or, Deno.env.get("OPENROUTER_MODEL") ?? "openrouter/free", messages));
+  chain.push(async () => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try { return await chatCompat("https://text.pollinations.ai/openai", API_KEY, "openai-fast", messages); }
+      catch (e) { if (String(e).includes("rate_limited") && attempt < 1) { await sleep(46_000); continue; } throw e; }
     }
-    if (!r.ok) throw new Error("text " + r.status);
-    const d = await r.json();
-    const t = d?.choices?.[0]?.message?.content;
-    if (!t) throw new Error("empty");
-    return String(t).trim().slice(0, 3800);
-  }
-  throw new Error("unreachable");
+    throw new Error("rate_limited");
+  });
+  let last: unknown = new Error("none");
+  for (const f of chain) { try { return await f(); } catch (e) { console.error("provider failed", String(e)); last = e; } }
+  throw last;
 }
 
 async function imageAI(prompt: string): Promise<Uint8Array> {
