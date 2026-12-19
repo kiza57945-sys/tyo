@@ -352,10 +352,19 @@ func delete_message(mid: int) -> bool:
 func edit_message(mid: int, new_body: String) -> bool:
 	return await rpc_ok("edit_message", {"mid": mid, "new_body": new_body})
 
-## آخر رسالة قرأها الطرف الآخر في محادثة مباشرة (0 لغير ذلك)
-func peer_read(conv: String) -> int:
-	var d = await rpc_data("peer_read", {"conv": conv})
-	return int(d) if d != null else 0
+func heartbeat() -> void:
+	await rpc_ok("heartbeat")
+
+func set_typing(conv: String) -> void:
+	await rpc_ok("set_typing", {"conv": conv})
+
+## حالة المحادثة: {typing:[أسماء], peer_read, last_seen, blocked, blocked_me, other_id}
+func chat_status(conv: String) -> Dictionary:
+	var d = await rpc_data("chat_status", {"conv": conv})
+	return d if typeof(d) == TYPE_DICTIONARY else {}
+
+func block_user(uid: String, val: bool) -> bool:
+	return await rpc_ok("block_user", {"target": uid, "val": val})
 
 func mark_read(conv: String, up_to: int) -> void:
 	await rpc_ok("mark_read", {"conv": conv, "up_to": up_to})

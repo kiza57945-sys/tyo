@@ -185,6 +185,8 @@ func _render_actions() -> void:
 			actions_box.add_child(UI.button("إعدادات المجموعة والصلاحيات", _settings, "soft", "settings"))
 	if k == "direct" and Api.is_dev() and str(conv.get("other_id", "")) != "":
 		actions_box.add_child(UI.button("أدوات المطوّر", func(): _dev_sheet(str(conv.other_id), str(conv.title), bool(conv.get("verified", false)), false), "soft", "shield-check"))
+	if k == "direct" and str(conv.get("other_id", "")) != "" and not bool(conv.get("is_bot", false)):
+		actions_box.add_child(_danger("حظر / إلغاء حظر المستخدم", "ban", _toggle_block))
 	if k == "direct" and str(conv.get("other_id", "")) != "" and not bool(conv.get("is_bot", false)) and str(conv.get("role", "")) != "developer":
 		actions_box.add_child(_danger("إبلاغ عن المستخدم", "ban", _report))
 	if k != "direct" and my_role != "owner":
@@ -315,6 +317,14 @@ func _dev_do(ok: bool) -> void:
 		_load_members()
 
 # ---------------------------------------------------------------- إجراءات
+
+func _toggle_block() -> void:
+	var st: Dictionary = await Api.chat_status(str(conv.id))
+	var now_blocked: bool = bool(st.get("blocked", false))
+	if await Api.block_user(str(conv.other_id), not now_blocked):
+		UI.toast("تم إلغاء الحظر" if now_blocked else "تم حظر المستخدم، لن يستطيع أحدكما مراسلة الآخر")
+	else:
+		UI.toast("تعذر تنفيذ العملية")
 
 func _edit() -> void:
 	var layer := Control.new()

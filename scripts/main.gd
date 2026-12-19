@@ -36,6 +36,11 @@ func _ready() -> void:
 	if left > 0:
 		await get_tree().create_timer(left / 1000.0).timeout
 	booting = false
+	var hb := Timer.new()
+	hb.wait_time = 45.0
+	hb.timeout.connect(func(): if not Api.me.is_empty(): Api.heartbeat())
+	add_child(hb)
+	hb.start()
 	splash.queue_free()
 	if ok and bool(Api.me.get("banned", false)):
 		go_banned()

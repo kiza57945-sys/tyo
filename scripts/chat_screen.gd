@@ -43,6 +43,11 @@ var edit_id := 0
 var ctx_bar: Control
 var ctx_label: Label
 var peer_read := 0
+var sub_label: Label
+var peer_seen := ""
+var typing_names: Array = []
+var last_typing_sent := 0.0
+var search_edit: LineEdit
 var ticks := {}
 var outbox: Array = []   # رسائل بانتظار الإنترنت: {text, node}
 
@@ -114,6 +119,11 @@ func _ready() -> void:
 	pin_bar.add_theme_stylebox_override("normal", UI.box(UI.CARD, 0))
 	col.add_child(pin_bar)
 	col.move_child(pin_bar, 1)
+	search_edit = UI.field("ابحث في هذه المحادثة")
+	search_edit.visible = false
+	search_edit.text_changed.connect(_on_search)
+	col.add_child(search_edit)
+	col.move_child(search_edit, 1)
 	_render_pin()
 	zeno_label = UI.label("  Zeno AI يكتب…", 22, UI.CYAN)
 	zeno_label.visible = false
@@ -176,6 +186,7 @@ func _header() -> Control:
 	tv.add_child(UI.name_row(str(conv.get("title", "")), 30, bool(conv.get("verified", false)), str(conv.get("role", "")) == "developer"))
 	var sub := UI.label(_subtitle(), 20, UI.MUTED)
 	sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sub_label = sub
 	tv.add_child(sub)
 	inner.add_child(tv)
 	if str(conv.get("kind", "direct")) == "direct" and not bool(conv.get("is_bot", false)) and str(conv.get("username", "")) != Api.ZENO_USERNAME:
@@ -183,6 +194,7 @@ func _header() -> Control:
 			var cm = get_tree().get_first_node_in_group("call_manager")
 			if cm != null:
 				cm.start(conv)))
+	head.add_child(UI.icon_button("search", _toggle_search))
 	head.add_child(UI.icon_button("info", func(): open_info.emit(conv)))
 	return head_bg
 
@@ -229,6 +241,7 @@ func _footer() -> Control:
 	input.add_theme_stylebox_override("normal", UI.box(UI.CARD, 38, UI.LINE, 1))
 	input.add_theme_stylebox_override("focus", UI.box(UI.CARD, 38, UI.GOLD, 1))
 	input.text_submitted.connect(func(_t): _send())
+	input.text_changed.connect(_on_typing)
 	foot.add_child(input)
 	rec_btn = _round_btn("mic", _toggle_rec)
 	foot.add_child(rec_btn)
@@ -308,7 +321,7 @@ func _poll() -> void:
 	rx_tick += 1
 	if rx_tick % 4 == 0:
 		_refresh_reactions()
-	if rx_tick % 3 == 0:
+	if rx_tick % 2 == 0:
 		_refresh_peer()
 	if not is_inside_tree():
 		return
@@ -525,7 +538,7 @@ func _send() -> void:
 	else:
 		node.modulate = Color(1, 1, 1, 0.45)
 		outbox.append({"text": text, "node": node})
-		UI.toast("لا يوجد اتصال، ستُرسل الرسالة تلقائياً لاحقاً")
+		UI.toast("لا يوجد اتصال، أو أنت محظور من هذا المستخدم. ستُعاد المحاولة تلقائياً")
 
 func _clear_ctx() -> void:
 	reply_id = 0
@@ -568,12 +581,69 @@ func _update_ticks() -> void:
 		lb.text = base + ("  ✓✓" if int(mid) <= peer_read else "  ✓")
 
 func _refresh_peer() -> void:
-	if str(conv.get("kind", "direct")) != "direct":
+	var st: Dictionary = await Api.chat_status(str(conv.id))
+	if not is_inside_tree() or st.is_empty():
 		return
-	var v := await Api.peer_read(str(conv.id))
-	if v != peer_read and is_inside_tree():
+	typing_names = st.get("typing", [])
+	peer_seen = str(st.get("last_seen", "")) if st.get("last_seen") != null else ""
+	var v := int(st.get("peer_read", 0))
+	if v != peer_read:
 		peer_read = v
 		_update_ticks()
+	_update_subtitle()
+
+func _update_subtitle() -> void:
+	if not is_instance_valid(sub_label):
+		return
+	var kind := str(conv.get("kind", "direct"))
+	if not typing_names.is_empty() and kind != "channel":
+		sub_label.text = "يكتب الآن…" if kind == "direct" else "%s يكتب…" % str(typing_names[0])
+		sub_label.add_theme_color_override("font_color", UI.CYAN)
+		return
+	sub_label.remove_theme_color_override("font_color")
+	var t := _subtitle()
+	if kind == "direct" and not bool(conv.get("is_bot", false)) and peer_seen != "":
+		var ago := Time.get_unix_time_from_system() - Time.get_unix_time_from_datetime_string(peer_seen.substr(0, 19))
+		t = "متصل الآن" if ago < 75.0 else "آخر ظهور " + UI.local_hm(peer_seen)
+	sub_label.text = t
+
+func _on_typing(_t: String) -> void:
+	var now := Time.get_unix_time_from_system()
+	if now - last_typing_sent > 3.0 and input.text != "":
+		last_typing_sent = now
+		Api.set_typing(str(conv.id))
+
+func _toggle_search() -> void:
+	search_edit.visible = not search_edit.visible
+	if search_edit.visible:
+		search_edit.grab_focus()
+	else:
+		search_edit.text = ""
+		_on_search("")
+
+func _on_search(q: String) -> void:
+	var needle := q.strip_edges().to_lower()
+	for mid in nodes.keys():
+		var n = nodes[mid]
+		if not is_instance_valid(n):
+			continue
+		var d = msg_data.get(mid, null)
+		n.visible = needle == "" or (d != null and str(d.get("body", "")).to_lower().contains(needle))
+
+func _forward(m: Dictionary) -> void:
+	var all: Array = await Api.my_conversations()
+	var items := []
+	for c in all.slice(0, 10):
+		var cc: Dictionary = c
+		if str(cc.get("kind", "")) == "channel" and str(cc.get("my_role", "member")) == "member":
+			continue
+		items.append({"text": str(cc.get("title", "")), "icon": "send", "cb": func():
+			var id: int = await Api.send_message(str(cc.id), str(m.get("body", "")), str(m.get("kind", "text")))
+			UI.toast("تمت إعادة التوجيه" if id > 0 else "تعذر الإرسال")})
+	if items.is_empty():
+		UI.toast("لا توجد محادثات")
+		return
+	UI.sheet("إعادة توجيه إلى", items)
 
 func _scroll_bottom() -> void:
 	await get_tree().process_frame
@@ -1013,6 +1083,8 @@ func _message_menu(m: Dictionary, mine: bool) -> void:
 				else:
 					UI.toast("تعذر التثبيت")})
 	var txt := str(m.get("body", ""))
+	if int(m.id) > 0 and str(m.get("kind", "text")) in ["text", "sticker"] and txt != "":
+		items.append({"text": "إعادة توجيه", "icon": "send", "cb": func(): _forward(m)})
 	if str(m.get("kind", "text")) == "text" and txt != "":
 		items.append({"text": "نسخ النص", "icon": "copy", "cb": func(): DisplayServer.clipboard_set(txt)})
 	var role := str(conv.get("my_role", "member"))
