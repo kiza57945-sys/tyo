@@ -74,6 +74,7 @@ func refresh() -> bool:
 	return false
 
 func logout() -> void:
+	DirAccess.remove_absolute("user://convs.json")
 	access = ""
 	refresh_token = ""
 	me = {}

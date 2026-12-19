@@ -13,16 +13,24 @@ const DevScreen := preload("res://scripts/dev_screen.gd")
 
 var screen: Control
 var booting := true
+var splash: Control
 var home_tab := 0  # تبويب الرئيسية الأخير، لنعود إليه
 
 func _ready() -> void:
 	theme = UI.theme
 	get_tree().quit_on_go_back = false
 	layout_direction = Control.LAYOUT_DIRECTION_LTR
-	await get_tree().create_timer(1.0).timeout
+	splash = _make_splash()
+	add_child(splash)
+	var t0 := Time.get_ticks_msec()
+	var ok: bool = Api.load_session() and await Api.load_me() and not bool(Api.me.get("banned", false))
+	# نُبقي الشاشة ثانية على الأقل ليظهر المشهد المتحرك
+	var left := 1100 - (Time.get_ticks_msec() - t0)
+	if left > 0:
+		await get_tree().create_timer(left / 1000.0).timeout
 	booting = false
-	queue_redraw()
-	if Api.load_session() and await Api.load_me() and not bool(Api.me.get("banned", false)):
+	splash.queue_free()
+	if ok:
 		go_home()
 	else:
 		Api.logout()
@@ -35,10 +43,30 @@ func _draw() -> void:
 	draw_polygon(pts, PackedColorArray([top, top, UI.BG, UI.BG]))
 	draw_circle(Vector2(size.x * 0.85, -60), 380, Color(UI.GOLD, 0.10))
 	draw_circle(Vector2(size.x * 0.1, size.y * 0.9), 300, Color(UI.CYAN, 0.05))
-	if booting:
-		var tex: Texture2D = load("res://icon.svg")
-		var s := 240.0
-		draw_texture_rect(tex, Rect2(size / 2.0 - Vector2(s, s) / 2.0, Vector2(s, s)), false)
+
+func _make_splash() -> Control:
+	var c := CenterContainer.new()
+	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	var lc := CenterContainer.new()
+	lc.add_child(UI.logo(220))
+	v.add_child(lc)
+	var wm := HBoxContainer.new()
+	wm.alignment = BoxContainer.ALIGNMENT_CENTER
+	wm.add_theme_constant_override("separation", 0)
+	var a := UI.label("Zeno", 64, Color.WHITE)
+	a.add_theme_font_override("font", UI.font_black)
+	var b := UI.label("Chat", 64, UI.CYAN)
+	b.add_theme_font_override("font", UI.font_black)
+	wm.add_child(a)
+	wm.add_child(b)
+	v.add_child(wm)
+	var pl := UI.PlaneLoader.new()
+	pl.caption = "جارٍ التحميل…"
+	v.add_child(pl)
+	c.add_child(v)
+	return c
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST and screen != null:

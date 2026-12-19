@@ -30,6 +30,10 @@ var nav_icons: Array = []
 var nav_labels: Array = []
 var timer: Timer
 var chan_seq := 0
+var last_sig := ""
+var loader: Control
+var loaded := false
+const CACHE := "user://convs.json"
 
 func _ready() -> void:
 	var col := VBoxContainer.new()
@@ -81,11 +85,16 @@ func _ready() -> void:
 	add_child(fab)
 
 	timer = Timer.new()
-	timer.wait_time = 4.0
+	timer.wait_time = 3.0
 	timer.timeout.connect(refresh)
 	add_child(timer)
 	timer.start()
 	_set_tab(tab, false)
+	var cached := _read_cache()
+	if cached.is_empty():
+		loader = UI.loading(page_chats, "جارٍ تحميل محادثاتك…")
+	else:
+		show_conversations(cached)
 	refresh()
 
 # ---------------------------------------------------------------- الهيكل
@@ -267,11 +276,36 @@ func refresh() -> void:
 	busy = false
 	if not is_inside_tree():
 		return
+	loaded = true
+	if is_instance_valid(loader):
+		loader.queue_free()
 	show_conversations(fresh)
+	_write_cache(fresh)
 
+## لا نعيد رسم القائمة إلا إذا تغيّرت البيانات (أسرع وبلا وميض)
 func show_conversations(items: Array) -> void:
+	var sig := JSON.stringify(items)
+	if sig == last_sig:
+		return
+	last_sig = sig
 	convs = items
 	_render_list()
+
+func _read_cache() -> Array:
+	var f := FileAccess.open(CACHE, FileAccess.READ)
+	if f == null:
+		return []
+	var d = JSON.parse_string(f.get_as_text())
+	if typeof(d) != TYPE_DICTIONARY or d.get("uid", "") != Api.me.get("id", "x") or typeof(d.get("items")) != TYPE_ARRAY:
+		return []
+	return d.items
+
+func _write_cache(items: Array) -> void:
+	if items.is_empty():
+		return
+	var f := FileAccess.open(CACHE, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify({"uid": Api.me.get("id", ""), "items": items}))
 
 func _on_search(t: String) -> void:
 	query = t.strip_edges().to_lower()

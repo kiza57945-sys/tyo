@@ -318,6 +318,102 @@ func short_time(iso: String) -> String:
 	var dt := Time.get_datetime_dict_from_unix_time(t)
 	return "%d/%d" % [dt.day, dt.month]
 
+## مؤشر التحميل: طائرة ورقية تطير في مسار متموّج وخلفها أثر منقّط
+class PlaneLoader extends Control:
+	var t := 0.0
+	var caption := ""
+
+	func _init() -> void:
+		custom_minimum_size = Vector2(360, 190)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _process(d: float) -> void:
+		t += d
+		queue_redraw()
+
+	func _pt(u: float) -> Vector2:
+		var w := size.x
+		var cy := size.y * 0.42
+		var x := lerpf(-0.08, 1.08, u) * w
+		var y := cy + sin(u * TAU * 1.6) * size.y * 0.22 - sin(u * PI) * size.y * 0.1
+		return Vector2(x, y)
+
+	func _draw() -> void:
+		var u := fposmod(t * 0.42, 1.0)
+		# أثر منقّط يتلاشى
+		for i in 22:
+			var k := u - 0.012 * (i + 3)
+			if k < 0.0:
+				continue
+			var a := 1.0 - float(i) / 22.0
+			draw_circle(_pt(k), 3.2 * a + 0.8, Color(UI.CYAN, 0.55 * a * (1.0 if i % 2 == 0 else 0.45)))
+		var p := _pt(u)
+		var dir := (_pt(minf(u + 0.01, 1.2)) - _pt(u - 0.01)).normalized()
+		var ang := dir.angle() + sin(t * 6.0) * 0.06
+		var xf := Transform2D(ang, p)
+		var sc := 1.25
+		var nose := xf * (Vector2(34, 0) * sc)
+		var top := xf * (Vector2(-24, -19) * sc)
+		var fold := xf * (Vector2(-8, 1) * sc)
+		var bot := xf * (Vector2(-24, 15) * sc)
+		var belly := xf * (Vector2(-14, 7) * sc)
+		draw_colored_polygon(PackedVector2Array([nose, top, fold]), Color("d9ecff"))
+		draw_colored_polygon(PackedVector2Array([nose, fold, bot]), UI.GOLD)
+		draw_colored_polygon(PackedVector2Array([fold, belly, bot]), UI.GOLD_DARK)
+		draw_polyline(PackedVector2Array([nose, top, fold, bot, nose]), Color(Color.WHITE, 0.9), 2.0, true)
+		if caption != "":
+			var f: Font = UI.font
+			var sz := f.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 24)
+			draw_string(f, Vector2((size.x - sz.x) / 2.0, size.y - 14), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(UI.MUTED, 0.6 + 0.4 * sin(t * 3.0)))
+
+## يضع شاشة تحميل (طائرة ورقية) فوق parent. يرجع العقدة لتزيلها بـ queue_free
+func loading(parent: Control, caption := "", dim := 0.0) -> Control:
+	var layer := Control.new()
+	layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	if dim > 0.0:
+		var d := ColorRect.new()
+		d.color = Color(BG, dim)
+		d.set_anchors_preset(Control.PRESET_FULL_RECT)
+		layer.add_child(d)
+	var c := CenterContainer.new()
+	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var pl := PlaneLoader.new()
+	pl.caption = caption
+	c.add_child(pl)
+	layer.add_child(c)
+	parent.add_child(layer)
+	return layer
+
+## حركة زر الإرسال: ضغطة نابضة وطائرة صغيرة تنطلق للأعلى وتتلاشى
+func send_anim(btn: Control) -> void:
+	if not is_instance_valid(btn) or not btn.is_inside_tree():
+		return
+	btn.pivot_offset = btn.size / 2.0
+	var tw := btn.create_tween()
+	tw.tween_property(btn, "scale", Vector2(0.78, 0.78), 0.07).set_ease(Tween.EASE_OUT)
+	tw.tween_property(btn, "scale", Vector2(1.14, 1.14), 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(btn, "scale", Vector2.ONE, 0.1)
+	var g := TextureRect.new()
+	g.texture = icon("send")
+	g.custom_minimum_size = Vector2(44, 44)
+	g.size = Vector2(44, 44)
+	g.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	g.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	g.z_index = 200
+	g.pivot_offset = Vector2(22, 22)
+	get_tree().root.add_child(g)
+	var c := btn.get_global_rect().get_center()
+	g.global_position = c - Vector2(22, 22)
+	var gt := g.create_tween().set_parallel(true)
+	gt.tween_property(g, "global_position", c - Vector2(22, 22) + Vector2(70, -230), 0.55).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	gt.tween_property(g, "rotation", -0.5, 0.55)
+	gt.tween_property(g, "scale", Vector2(0.5, 0.5), 0.55)
+	gt.tween_property(g, "modulate:a", 0.0, 0.55).set_delay(0.12)
+	gt.chain().tween_callback(g.queue_free)
+
 ## صورة شخصية دائرية
 class Avatar extends Control:
 	var initial := "؟"

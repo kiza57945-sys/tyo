@@ -26,6 +26,9 @@ var zeno_until := 0.0
 var trigger_re := RegEx.new()
 var can_post := true
 var nodes := {}
+var fast_until := 0.0
+var idle_since := 0.0
+var loader: Control
 
 func _ready() -> void:
 	trigger_re.compile(ZENO_TRIGGER)
@@ -67,8 +70,9 @@ func _ready() -> void:
 	col.add_child(sticker_panel)
 	col.add_child(_footer())
 
+	loader = UI.loading(scroll, "", 0.0)
 	timer = Timer.new()
-	timer.wait_time = 2.0
+	timer.wait_time = 1.5
 	timer.timeout.connect(_poll)
 	add_child(timer)
 	timer.start()
@@ -219,9 +223,18 @@ func _poll() -> void:
 	polling = true
 	var fresh: Array = await Api.fetch_messages(str(conv.id), last_id)
 	polling = false
-	if zeno_until > 0.0 and Time.get_unix_time_from_system() > zeno_until:
+	if not is_inside_tree():
+		return
+	if is_instance_valid(loader):
+		loader.queue_free()
+	var now := Time.get_unix_time_from_system()
+	if zeno_until > 0.0 and now > zeno_until:
 		_set_zeno_waiting(false)
-	if not is_inside_tree() or fresh.is_empty():
+	if not fresh.is_empty():
+		idle_since = now
+	# سريع بعد الإرسال أو أثناء انتظار Zeno، عادي أثناء النشاط، بطيء عند الخمول
+	timer.wait_time = 0.8 if now < fast_until else (1.5 if now - idle_since < 60.0 else 3.5)
+	if fresh.is_empty():
 		return
 	show_messages(fresh)
 
@@ -229,6 +242,8 @@ func show_messages(fresh: Array) -> void:
 	var stick: bool = scroll.scroll_vertical >= scroll.get_v_scroll_bar().max_value - scroll.size.y - 80 or last_id == 0
 	for m in fresh:
 		last_id = maxi(last_id, int(m.id))
+		if nodes.has(int(m.id)):
+			continue  # أُضيفت فوراً عند الإرسال
 		var prof = m.get("profiles", null)
 		if prof != null and str(prof.get("username", "")) == Api.ZENO_USERNAME:
 			_set_zeno_waiting(false)
@@ -246,6 +261,8 @@ func show_messages(fresh: Array) -> void:
 
 func _set_zeno_waiting(on: bool) -> void:
 	zeno_until = Time.get_unix_time_from_system() + 150.0 if on else 0.0
+	if on:
+		fast_until = maxf(fast_until, zeno_until)
 	if zeno_label != null:
 		zeno_label.visible = on
 
@@ -258,29 +275,50 @@ func _triggers_zeno(text: String) -> bool:
 
 func _send() -> void:
 	var text := input.text.strip_edges()
-	if text == "" or sending:
+	if text == "":
 		return
-	sending = true
-	send_btn.disabled = true
+	input.text = ""
+	UI.send_anim(send_btn)
+	fast_until = Time.get_unix_time_from_system() + 20.0
+	# تظهر الرسالة فوراً ثم تُثبَّت عند رد الخادم
+	var temp := {"id": -1, "body": text, "kind": "text", "sender_id": Api.me.get("id", ""), "profiles": null,
+		"created_at": Time.get_datetime_string_from_system(true) + "Z"}
+	var node := _bubble(temp)
+	node.modulate = Color(1, 1, 1, 0.65)
+	msgs.add_child(node)
+	_scroll_bottom()
 	var id: int = await Api.send_message(str(conv.id), text)
-	sending = false
-	if not is_inside_tree():
+	if not is_instance_valid(node):
 		return
-	send_btn.disabled = false
 	if id > 0:
-		input.text = ""
+		node.modulate = Color.WHITE
+		if nodes.has(id):
+			node.queue_free()  # سبقنا الاستطلاع وأضافها
+		else:
+			nodes[id] = node
 		if _triggers_zeno(text):
 			_set_zeno_waiting(true)
 			Api.ask_zeno(id)
 		_poll()
 	else:
+		node.queue_free()
+		if is_inside_tree() and input.text == "":
+			input.text = text
 		UI.toast("تعذر إرسال الرسالة، تأكد من الإنترنت")
+
+func _scroll_bottom() -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if is_inside_tree():
+		scroll.scroll_vertical = int(scroll.get_v_scroll_bar().max_value)
 
 func _send_sticker(name: String) -> void:
 	if sending:
 		return
 	sending = true
 	sticker_panel.visible = false
+	UI.send_anim(send_btn)
+	fast_until = Time.get_unix_time_from_system() + 20.0
 	var id: int = await Api.send_message(str(conv.id), Stickers.PREFIX + name, "sticker")
 	sending = false
 	if not is_inside_tree():

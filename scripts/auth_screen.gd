@@ -175,12 +175,15 @@ func _submit() -> void:
 	busy = true
 	submit.disabled = true
 	error_label.text = ""
+	var ov := UI.loading(self, "جارٍ الدخول…" if not signup_mode else "جارٍ إنشاء حسابك…", 0.85)
 	var err := ""
 	if signup_mode:
 		err = await Api.signup(u, p, name_edit.text)
 	else:
 		err = await Api.login(u, p)
 	busy = false
+	if is_instance_valid(ov):
+		ov.queue_free()
 	if not is_instance_valid(submit):
 		return
 	submit.disabled = false
