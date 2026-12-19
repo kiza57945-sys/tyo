@@ -1,10 +1,12 @@
 extends Control
-## البحث عن أشخاص وبدء محادثة، أو إنشاء مجموعة
+## البحث عن أشخاص: محادثة جديدة (direct)، إنشاء مجموعة (group)، أو إضافة أعضاء لمحادثة (add)
 
 signal closed
 signal chat_ready(conv)
+signal added
 
-var group_mode := false
+var mode := "direct"
+var conv_id := ""
 var search: LineEdit
 var list: VBoxContainer
 var group_name: LineEdit
@@ -28,14 +30,15 @@ func _ready() -> void:
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 12)
 	head_col.add_child(head)
-	head.add_child(UI.icon_button("arrow-right", back))
-	var t := UI.label("مجموعة جديدة" if group_mode else "محادثة جديدة", 30, UI.TEXT)
+	head.add_child(UI.icon_button("arrow-left", back))
+	var titles := {"direct": "محادثة جديدة", "group": "مجموعة جديدة", "add": "إضافة أعضاء"}
+	var t := UI.label(titles.get(mode, ""), 30, UI.TEXT)
 	t.add_theme_font_override("font", UI.font_black)
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(t)
-	if group_mode:
+	if mode == "group":
 		group_name = UI.field("اسم المجموعة")
-		group_name.max_length = 40
+		group_name.max_length = 60
 		head_col.add_child(group_name)
 	search = UI.field("ابحث بالاسم أو اسم المستخدم")
 	search.text_changed.connect(_on_text)
@@ -50,7 +53,7 @@ func _ready() -> void:
 	list.add_theme_constant_override("separation", 0)
 	scroll.add_child(list)
 
-	if group_mode:
+	if mode != "direct":
 		var foot := PanelContainer.new()
 		var fst := UI.box(UI.PANEL, 0)
 		fst.border_width_top = 1
@@ -58,7 +61,7 @@ func _ready() -> void:
 		fst.set_content_margin_all(14)
 		foot.add_theme_stylebox_override("panel", fst)
 		col.add_child(foot)
-		create_btn = UI.button("إنشاء المجموعة", _create_group, "gold", "users-round")
+		create_btn = UI.button("", _confirm, "gold", "users-round" if mode == "group" else "user-plus")
 		create_btn.custom_minimum_size.y = 84
 		foot.add_child(create_btn)
 		_update_create()
@@ -99,18 +102,13 @@ func render() -> void:
 		return
 	for i in people.size():
 		list.add_child(_row(people[i]))
-		if i < people.size() - 1:
-			var wrap := MarginContainer.new()
-			wrap.add_theme_constant_override("margin_right", 118)
-			wrap.add_child(UI.divider())
-			list.add_child(wrap)
 
 func _row(p: Dictionary) -> Control:
 	var b := Button.new()
-	b.custom_minimum_size.y = 108
+	b.custom_minimum_size.y = 112
 	var on: bool = selected.has(p.id)
 	var flat := StyleBoxFlat.new()
-	flat.bg_color = Color(UI.GOLD, 0.08) if on else Color(0, 0, 0, 0)
+	flat.bg_color = Color(UI.GOLD, 0.12) if on else Color(0, 0, 0, 0)
 	var press := StyleBoxFlat.new()
 	press.bg_color = UI.CARD
 	for s in ["normal", "hover", "focus"]:
@@ -120,40 +118,29 @@ func _row(p: Dictionary) -> Control:
 
 	var row := HBoxContainer.new()
 	row.set_anchors_preset(Control.PRESET_FULL_RECT)
-	row.offset_left = 22
-	row.offset_right = -22
+	row.offset_left = 24
+	row.offset_right = -24
 	row.add_theme_constant_override("separation", 20)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(row)
-	var av := UI.avatar(p, 76)
+	var av := UI.avatar(p, 78)
 	av.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(av)
 	var text := VBoxContainer.new()
 	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	text.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	text.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var n := UI.label(str(p.display_name), 27, UI.TEXT)
-	n.add_theme_font_override("font", UI.font_black)
-	n.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	text.add_child(n)
-	var u := UI.label("@" + str(p.username) + ("  ·  بوت" if p.get("is_bot", false) else ""), 21, UI.GOLD if p.get("is_bot", false) else UI.MUTED)
+	text.add_child(UI.name_row(str(p.display_name), 27, bool(p.get("verified", false)), str(p.get("role", "")) == "developer"))
+	var u := UI.label("@" + str(p.username) + ("  ·  بوت" if p.get("is_bot", false) else ""), 21, UI.CYAN if p.get("is_bot", false) else UI.MUTED)
 	u.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	text.add_child(u)
 	row.add_child(text)
-	if group_mode:
-		var ic := TextureRect.new()
-		ic.texture = UI.icon("circle-check" if on else "plus")
-		ic.custom_minimum_size = Vector2(40, 40)
-		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		ic.modulate = UI.GOLD if on else UI.MUTED
-		ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.add_child(ic)
+	if mode != "direct":
+		row.add_child(UI.icon_rect("circle-check" if on else "plus", 40, UI.GOLD if on else UI.MUTED))
 	return b
 
 func _tap(p: Dictionary) -> void:
-	if group_mode:
+	if mode != "direct":
 		if selected.has(p.id):
 			selected.erase(p.id)
 		else:
@@ -165,15 +152,28 @@ func _tap(p: Dictionary) -> void:
 	if id == "":
 		UI.toast("تعذر بدء المحادثة")
 		return
-	chat_ready.emit({"id": id, "is_group": false, "title": str(p.display_name),
+	chat_ready.emit({"id": id, "kind": "direct", "is_group": false, "title": str(p.display_name),
 		"display_name": str(p.display_name), "username": str(p.username), "avatar_url": p.get("avatar_url", null),
-		"is_bot": p.get("is_bot", false)})
+		"is_bot": p.get("is_bot", false), "verified": p.get("verified", false), "role": p.get("role", "user"),
+		"other_id": str(p.id), "my_role": "member", "members": 2})
 
 func _update_create() -> void:
-	create_btn.text = "إنشاء المجموعة (%d)" % selected.size()
-	create_btn.disabled = selected.is_empty()
+	if mode == "group":
+		create_btn.text = "إنشاء المجموعة (%d)" % selected.size()
+		create_btn.disabled = false
+	else:
+		create_btn.text = "إضافة (%d)" % selected.size()
+		create_btn.disabled = selected.is_empty()
 
-func _create_group() -> void:
+func _confirm() -> void:
+	if mode == "add":
+		create_btn.disabled = true
+		if await Api.add_members(conv_id, selected.keys()):
+			added.emit()
+		else:
+			create_btn.disabled = false
+			UI.toast("تعذرت الإضافة")
+		return
 	var nm := group_name.text.strip_edges()
 	if nm == "":
 		UI.toast("اكتب اسماً للمجموعة")
@@ -184,4 +184,5 @@ func _create_group() -> void:
 		create_btn.disabled = false
 		UI.toast("تعذر إنشاء المجموعة")
 		return
-	chat_ready.emit({"id": id, "is_group": true, "title": nm, "display_name": nm, "username": nm})
+	chat_ready.emit({"id": id, "kind": "group", "is_group": true, "title": nm, "display_name": nm, "username": nm,
+		"my_role": "owner", "members": selected.size() + 1})

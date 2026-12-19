@@ -6,8 +6,10 @@ const Photo := preload("res://scripts/photo.gd")
 signal closed
 signal logged_out
 signal open_bots
+signal open_dev
 
 var name_edit: LineEdit
+var bio_edit: LineEdit
 var avatar: UI.Avatar
 var save_btn: Button
 var photo: Node
@@ -29,8 +31,8 @@ func _ready() -> void:
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 12)
 	head_bg.add_child(head)
-	head.add_child(UI.icon_button("arrow-right", back))
-	var t := UI.label("ملفي الشخصي", 30, UI.TEXT)
+	head.add_child(UI.icon_button("arrow-left", back))
+	var t := UI.label("الإعدادات", 30, UI.TEXT)
 	t.add_theme_font_override("font", UI.font_black)
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(t)
@@ -82,7 +84,10 @@ func _ready() -> void:
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	inner.add_child(hint)
 
-	var user := UI.label("@" + str(Api.me.get("username", "")), 24, UI.MUTED)
+	var badge_row := UI.name_row(str(Api.me.get("display_name", "")), 34, bool(Api.me.get("verified", false)), Api.is_dev(), UI.TEXT, true)
+	badge_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	inner.add_child(badge_row)
+	var user := UI.label("@" + str(Api.me.get("username", "")) + ("  ·  مطوّر" if Api.is_dev() else ""), 24, UI.MUTED)
 	user.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	inner.add_child(user)
 
@@ -91,9 +96,19 @@ func _ready() -> void:
 	name_edit.max_length = 30
 	inner.add_child(name_edit)
 
+	bio_edit = UI.field("نبذة عنك (اختياري)")
+	bio_edit.text = str(Api.me.get("bio", "")) if Api.me.get("bio") != null else ""
+	bio_edit.max_length = 200
+	inner.add_child(bio_edit)
+
 	save_btn = UI.button("حفظ التغييرات", _save, "gold", "check")
 	save_btn.custom_minimum_size.y = 84
 	inner.add_child(save_btn)
+	if Api.is_dev():
+		var d := UI.button("لوحة المطوّر", func(): open_dev.emit(), "soft", "shield-check")
+		for k in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
+			d.add_theme_color_override(k, UI.DEV)
+		inner.add_child(d)
 	if not bool(Api.me.get("is_bot", false)):
 		inner.add_child(UI.button("بوتاتي", func(): open_bots.emit(), "soft", "bot"))
 	inner.add_child(UI.button("تسجيل الخروج", _logout, "soft", "log-out"))
@@ -119,6 +134,10 @@ func _save() -> void:
 	if nm != str(Api.me.get("display_name", "")):
 		if not await Api.update_name(nm):
 			err = "تعذر حفظ الاسم"
+	var bio := bio_edit.text.strip_edges()
+	if err == "" and bio != (str(Api.me.get("bio", "")) if Api.me.get("bio") != null else ""):
+		if not await Api.update_bio(bio):
+			err = "تعذر حفظ النبذة"
 	if err == "" and not new_jpg.is_empty():
 		err = await Api.upload_avatar(new_jpg)
 	busy = false

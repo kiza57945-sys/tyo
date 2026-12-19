@@ -1,7 +1,13 @@
 extends Control
-## شاشة المحادثة: تجلب الرسائل الجديدة كل ثانيتين
+## شاشة المحادثة: نص وصور وملصقات، قنوات للقراءة فقط لغير المشرفين، وZeno AI
+
+const Photo := preload("res://scripts/photo.gd")
+const Stickers := preload("res://scripts/stickers.gd")
 
 signal closed
+signal open_info(conv)
+
+const ZENO_TRIGGER := "^\\s*(@zeno|/zeno|/?imagine\\s|/?sticker\\s|/?ارسم\\s|/?ملصق\\s|/?صورة\\s)"
 
 var conv := {}
 var scroll: ScrollContainer
@@ -9,30 +15,33 @@ var msgs: VBoxContainer
 var input: LineEdit
 var send_btn: Button
 var timer: Timer
+var photo: Node
+var sticker_panel: Control
+var zeno_label: Label
 var last_id := 0
+var marked_id := 0
 var polling := false
 var sending := false
+var zeno_until := 0.0
+var trigger_re := RegEx.new()
+var can_post := true
+var nodes := {}
 
 func _ready() -> void:
+	trigger_re.compile(ZENO_TRIGGER)
+	var kind := str(conv.get("kind", "direct"))
+	var role := str(conv.get("my_role", "member"))
+	can_post = kind != "channel" or role == "owner" or role == "admin"
+	photo = Photo.new()
+	photo.mode = "media"
+	add_child(photo)
+	photo.picked.connect(_on_photo)
+
 	var col := VBoxContainer.new()
 	col.set_anchors_preset(Control.PRESET_FULL_RECT)
 	col.add_theme_constant_override("separation", 0)
 	add_child(col)
-
-	var head_bg := UI.header_bar()
-	col.add_child(head_bg)
-	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 14)
-	head_bg.add_child(head)
-	head.add_child(UI.icon_button("arrow-right", back))
-	var av := UI.avatar(conv, 64)
-	av.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	head.add_child(av)
-	var t := UI.label(str(conv.get("title", "")), 30, UI.TEXT)
-	t.add_theme_font_override("font", UI.font_black)
-	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	t.clip_text = true
-	head.add_child(t)
+	col.add_child(_header())
 
 	scroll = ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -46,19 +55,91 @@ func _ready() -> void:
 		pad.add_theme_constant_override("margin_" + side, 16)
 	scroll.add_child(pad)
 	msgs = VBoxContainer.new()
-	msgs.add_theme_constant_override("separation", 8)
+	msgs.add_theme_constant_override("separation", 10)
 	pad.add_child(msgs)
 
+	zeno_label = UI.label("  Zeno AI يكتب…", 22, UI.CYAN)
+	zeno_label.visible = false
+	col.add_child(zeno_label)
+
+	sticker_panel = _build_stickers()
+	sticker_panel.visible = false
+	col.add_child(sticker_panel)
+	col.add_child(_footer())
+
+	timer = Timer.new()
+	timer.wait_time = 2.0
+	timer.timeout.connect(_poll)
+	add_child(timer)
+	timer.start()
+	if str(conv.get("prefill", "")) != "" and input != null:
+		input.text = str(conv.prefill)
+	_poll()
+
+func _subtitle() -> String:
+	var kind := str(conv.get("kind", "direct"))
+	if kind == "channel":
+		return "قناة · %d مشترك" % int(conv.get("members", 0)) if int(conv.get("members", 0)) > 0 else "قناة"
+	if kind == "group":
+		return "مجموعة · %d عضو" % int(conv.get("members", 0)) if int(conv.get("members", 0)) > 0 else "مجموعة"
+	if str(conv.get("username", "")) == Api.ZENO_USERNAME:
+		return "مساعد ذكي · يجيب ويولّد الصور"
+	if bool(conv.get("is_bot", false)):
+		return "بوت"
+	return "@" + str(conv.get("username", ""))
+
+func _header() -> Control:
+	var head_bg := UI.header_bar()
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 14)
+	head_bg.add_child(head)
+	head.add_child(UI.icon_button("arrow-left", back))
+	var tap := Button.new()
+	tap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tap.custom_minimum_size.y = 80
+	for s in ["normal", "hover", "pressed", "focus"]:
+		tap.add_theme_stylebox_override(s, StyleBoxEmpty.new())
+	tap.pressed.connect(func(): open_info.emit(conv))
+	head.add_child(tap)
+	var inner := HBoxContainer.new()
+	inner.set_anchors_preset(Control.PRESET_FULL_RECT)
+	inner.add_theme_constant_override("separation", 14)
+	inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tap.add_child(inner)
+	var av := UI.avatar(conv, 68)
+	av.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	inner.add_child(av)
+	var tv := VBoxContainer.new()
+	tv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tv.add_theme_constant_override("separation", 0)
+	tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tv.add_child(UI.name_row(str(conv.get("title", "")), 30, bool(conv.get("verified", false)), str(conv.get("role", "")) == "developer"))
+	var sub := UI.label(_subtitle(), 20, UI.MUTED)
+	sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tv.add_child(sub)
+	inner.add_child(tv)
+	head.add_child(UI.icon_button("info", func(): open_info.emit(conv)))
+	return head_bg
+
+func _footer() -> Control:
 	var foot_bg := PanelContainer.new()
 	var fst := UI.box(UI.PANEL, 0)
 	fst.border_width_top = 1
 	fst.border_color = UI.LINE
 	fst.set_content_margin_all(12)
 	foot_bg.add_theme_stylebox_override("panel", fst)
-	col.add_child(foot_bg)
+	if not can_post:
+		var l := UI.label("هذه القناة للقراءة فقط، المشرفون وحدهم ينشرون فيها", 23, UI.MUTED)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.custom_minimum_size.y = 76
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		foot_bg.add_child(l)
+		return foot_bg
 	var foot := HBoxContainer.new()
-	foot.add_theme_constant_override("separation", 10)
+	foot.add_theme_constant_override("separation", 8)
 	foot_bg.add_child(foot)
+	foot.add_child(_round_btn("paperclip", func(): photo.pick()))
 	input = UI.field("اكتب رسالة")
 	input.custom_minimum_size.y = 76
 	input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -67,23 +148,70 @@ func _ready() -> void:
 	input.add_theme_stylebox_override("focus", UI.box(UI.CARD, 38, UI.GOLD, 1))
 	input.text_submitted.connect(func(_t): _send())
 	foot.add_child(input)
+	foot.add_child(_round_btn("sticker", _toggle_stickers))
 	send_btn = UI.button("", _send, "gold", "send")
-	send_btn.icon = UI.icon_flipped("send")
 	send_btn.custom_minimum_size = Vector2(76, 76)
 	for s in ["normal", "hover", "pressed", "disabled"]:
 		send_btn.add_theme_stylebox_override(s, UI.box(UI.GOLD if s != "disabled" else UI.CARD2, 38))
 	send_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	foot.add_child(send_btn)
+	return foot_bg
 
-	timer = Timer.new()
-	timer.wait_time = 2.0
-	timer.timeout.connect(_poll)
-	add_child(timer)
-	timer.start()
-	_poll()
+func _round_btn(icon_name: String, cb: Callable) -> Button:
+	var b := UI.icon_button(icon_name, cb)
+	b.custom_minimum_size = Vector2(68, 68)
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	b.add_theme_constant_override("icon_max_width", 38)
+	for k in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
+		b.add_theme_color_override(k, UI.MUTED)
+	return b
+
+func _build_stickers() -> Control:
+	var pc := PanelContainer.new()
+	var st := UI.box(UI.PANEL, 0)
+	st.border_width_top = 1
+	st.border_color = UI.LINE
+	st.set_content_margin_all(14)
+	pc.add_theme_stylebox_override("panel", st)
+	pc.custom_minimum_size.y = 400
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	pc.add_child(v)
+	var sc := ScrollContainer.new()
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(sc)
+	var g := GridContainer.new()
+	g.columns = 4
+	g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	g.add_theme_constant_override("h_separation", 8)
+	g.add_theme_constant_override("v_separation", 8)
+	sc.add_child(g)
+	for n in Stickers.NAMES:
+		var name: String = n
+		var b := TextureButton.new()
+		b.texture_normal = Stickers.texture(name)
+		b.ignore_texture_size = true
+		b.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
+		b.custom_minimum_size = Vector2(150, 150)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.pressed.connect(func(): _send_sticker(name))
+		g.add_child(b)
+	var hint := UI.label("لملصق مخصص اكتب: /sticker وصف الملصق  (يرسمه Zeno AI)", 20, UI.MUTED)
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(hint)
+	return pc
+
+func _toggle_stickers() -> void:
+	sticker_panel.visible = not sticker_panel.visible
 
 func back() -> void:
+	if sticker_panel != null and sticker_panel.visible:
+		sticker_panel.visible = false
+		return
 	closed.emit()
+
+# ---------------------------------------------------------------- الجلب
 
 func _poll() -> void:
 	if polling:
@@ -91,6 +219,8 @@ func _poll() -> void:
 	polling = true
 	var fresh: Array = await Api.fetch_messages(str(conv.id), last_id)
 	polling = false
+	if zeno_until > 0.0 and Time.get_unix_time_from_system() > zeno_until:
+		_set_zeno_waiting(false)
 	if not is_inside_tree() or fresh.is_empty():
 		return
 	show_messages(fresh)
@@ -99,12 +229,32 @@ func show_messages(fresh: Array) -> void:
 	var stick: bool = scroll.scroll_vertical >= scroll.get_v_scroll_bar().max_value - scroll.size.y - 80 or last_id == 0
 	for m in fresh:
 		last_id = maxi(last_id, int(m.id))
-		msgs.add_child(_bubble(m))
+		var prof = m.get("profiles", null)
+		if prof != null and str(prof.get("username", "")) == Api.ZENO_USERNAME:
+			_set_zeno_waiting(false)
+		var node := _bubble(m)
+		nodes[int(m.id)] = node
+		msgs.add_child(node)
+	if last_id > marked_id and is_inside_tree():
+		marked_id = last_id
+		Api.mark_read(str(conv.id), last_id)
 	if stick:
 		await get_tree().process_frame
 		await get_tree().process_frame
 		if is_inside_tree():
 			scroll.scroll_vertical = int(scroll.get_v_scroll_bar().max_value)
+
+func _set_zeno_waiting(on: bool) -> void:
+	zeno_until = Time.get_unix_time_from_system() + 150.0 if on else 0.0
+	if zeno_label != null:
+		zeno_label.visible = on
+
+# ---------------------------------------------------------------- الإرسال
+
+func _triggers_zeno(text: String) -> bool:
+	if str(conv.get("username", "")) == Api.ZENO_USERNAME and str(conv.get("kind", "direct")) == "direct":
+		return true
+	return trigger_re.search(text) != null
 
 func _send() -> void:
 	var text := input.text.strip_edges()
@@ -112,62 +262,233 @@ func _send() -> void:
 		return
 	sending = true
 	send_btn.disabled = true
-	var ok: bool = await Api.send_message(str(conv.id), text)
+	var id: int = await Api.send_message(str(conv.id), text)
 	sending = false
 	if not is_inside_tree():
 		return
 	send_btn.disabled = false
-	if ok:
+	if id > 0:
 		input.text = ""
+		if _triggers_zeno(text):
+			_set_zeno_waiting(true)
+			Api.ask_zeno(id)
 		_poll()
 	else:
 		UI.toast("تعذر إرسال الرسالة، تأكد من الإنترنت")
 
+func _send_sticker(name: String) -> void:
+	if sending:
+		return
+	sending = true
+	sticker_panel.visible = false
+	var id: int = await Api.send_message(str(conv.id), Stickers.PREFIX + name, "sticker")
+	sending = false
+	if not is_inside_tree():
+		return
+	if id > 0:
+		_poll()
+	else:
+		UI.toast("تعذر إرسال الملصق")
+
+func _on_photo(jpg: PackedByteArray, _preview: Image) -> void:
+	if sending:
+		return
+	sending = true
+	UI.toast("جارٍ إرسال الصورة…")
+	var path: String = await Api.upload_media(str(conv.id), jpg)
+	var id := 0
+	if path != "":
+		id = await Api.send_message(str(conv.id), "", "image", path)
+	sending = false
+	if not is_inside_tree():
+		return
+	if id > 0:
+		_poll()
+	else:
+		UI.toast("تعذر إرسال الصورة")
+
+# ---------------------------------------------------------------- الفقاعات
+
 func _bubble(m: Dictionary) -> Control:
 	var mine: bool = m.sender_id == Api.me.get("id", "")
-	var group: bool = conv.get("is_group", false)
+	var grouped: bool = str(conv.get("kind", "direct")) != "direct"
 	var prof = m.get("profiles", null)
+	var kind := str(m.get("kind", "text"))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
-	var bubble := PanelContainer.new()
-	bubble.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	var st := UI.box(UI.GOLD if mine else UI.CARD2, 22)
-	st.set_content_margin_all(15)
-	# الزاوية الصغيرة تشير إلى المرسل: يمين لي، ويسار لغيري
-	if mine:
-		st.corner_radius_top_right = 6
+	var content: Control
+	if kind == "sticker":
+		content = _sticker_content(m, mine, grouped, prof)
 	else:
-		st.corner_radius_top_left = 6
-	bubble.add_theme_stylebox_override("panel", st)
-	var inner := VBoxContainer.new()
-	inner.add_theme_constant_override("separation", 3)
-	bubble.add_child(inner)
-	if not mine and group and prof != null:
-		var nm := UI.label(str(prof.display_name), 20, UI.tone(str(prof.get("username", prof.display_name))).lightened(0.25))
-		nm.add_theme_font_override("font", UI.font_black)
-		inner.add_child(nm)
-	var body := UI.label(str(m.body), 26, UI.INK if mine else UI.TEXT)
-	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	# عرض الفقاعة على قدر النص، بحد أقصى 450 بكسل ثم يلتف السطر
-	var want := UI.font.get_string_size(str(m.body), HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x + 6.0
-	body.custom_minimum_size.x = clampf(want, 40.0, 450.0)
-	inner.add_child(body)
-	var tm := UI.label(UI.local_hm(str(m.created_at)), 17, Color(UI.INK, 0.55) if mine else UI.MUTED)
-	tm.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	inner.add_child(tm)
+		content = _bubble_content(m, mine, grouped, prof, kind)
+	_attach_hold(content, m, mine)
 
-	# الواجهة من اليمين: أول عنصر يظهر على اليمين. رسائلي يمين، ورسائل غيري يسار.
+	# LTR: رسائلي على اليمين وغيري على اليسار
 	if mine:
-		row.add_child(bubble)
 		row.add_child(spacer)
+		row.add_child(content)
 	else:
-		row.add_child(spacer)
-		if group and prof != null:
-			var av := UI.avatar(prof, 52)
+		if grouped and prof != null:
+			var av := UI.avatar(prof, 56)
 			av.size_flags_vertical = Control.SIZE_SHRINK_END
 			row.add_child(av)
-		row.add_child(bubble)
+		row.add_child(content)
+		row.add_child(spacer)
 	return row
+
+func _bubble_content(m: Dictionary, mine: bool, grouped: bool, prof, kind: String) -> Control:
+	var bubble := PanelContainer.new()
+	bubble.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var st := UI.box(UI.GOLD if mine else UI.CARD2, 24)
+	st.set_content_margin_all(15)
+	if mine:
+		st.corner_radius_bottom_right = 6
+	else:
+		st.corner_radius_bottom_left = 6
+	bubble.add_theme_stylebox_override("panel", st)
+	var inner := VBoxContainer.new()
+	inner.add_theme_constant_override("separation", 4)
+	bubble.add_child(inner)
+	if not mine and grouped and prof != null:
+		inner.add_child(UI.name_row(str(prof.display_name), 21, bool(prof.get("verified", false)),
+			str(prof.get("role", "")) == "developer", UI.tone(str(prof.get("username", prof.display_name))).lightened(0.35)))
+	if kind == "image":
+		inner.add_child(_image_view(str(m.get("media_path", "")), 440))
+	var body_text := str(m.get("body", ""))
+	if body_text != "" and not (kind == "image" and body_text == ""):
+		var body := UI.label(body_text, 26, UI.INK if mine else UI.TEXT)
+		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		var want := UI.font.get_string_size(body_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x + 26.0
+		body.custom_minimum_size.x = clampf(want, 40.0, 470.0 if kind == "text" else 440.0)
+		inner.add_child(body)
+	var tm := UI.label(UI.local_hm(str(m.get("created_at", ""))), 17, Color(UI.INK, 0.65) if mine else UI.MUTED)
+	tm.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	inner.add_child(tm)
+	return bubble
+
+func _sticker_content(m: Dictionary, mine: bool, grouped: bool, prof) -> Control:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 2)
+	v.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	if not mine and grouped and prof != null:
+		v.add_child(UI.name_row(str(prof.display_name), 21, bool(prof.get("verified", false)),
+			str(prof.get("role", "")) == "developer", UI.tone(str(prof.get("username", prof.display_name))).lightened(0.35)))
+	var path = m.get("media_path", null)
+	if path != null and str(path) != "":
+		v.add_child(_image_view(str(path), 300))
+	else:
+		var name := str(m.get("body", "")).trim_prefix(Stickers.PREFIX)
+		var t := TextureRect.new()
+		t.texture = Stickers.texture(name)
+		t.custom_minimum_size = Vector2(230, 230)
+		t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		v.add_child(t)
+	var tm := UI.label(UI.local_hm(str(m.get("created_at", ""))), 17, UI.MUTED)
+	tm.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if mine else HORIZONTAL_ALIGNMENT_LEFT
+	v.add_child(tm)
+	return v
+
+## صورة من التخزين الخاص: مربع انتظار ثم الصورة بنسبتها الأصلية
+func _image_view(path: String, max_side: float) -> Control:
+	var t := TextureRect.new()
+	t.custom_minimum_size = Vector2(max_side * 0.8, max_side * 0.6)
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	t.mouse_filter = Control.MOUSE_FILTER_PASS
+	t.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var ph := UI.icon_rect("image", 56, UI.MUTED)
+	ph.set_anchors_preset(Control.PRESET_CENTER)
+	ph.position = t.custom_minimum_size / 2.0 - Vector2(28, 28)
+	t.add_child(ph)
+	_load_image(t, ph, path, max_side)
+	t.gui_input.connect(func(e):
+		if e is InputEventMouseButton and e.pressed and t.texture != null and not holding:
+			_view_image(t.texture))
+	return t
+
+func _load_image(t: TextureRect, ph: Control, path: String, max_side: float) -> void:
+	var tex: Texture2D = await Api.fetch_media(path)
+	if not is_instance_valid(t):
+		return
+	if tex == null:
+		ph.modulate = UI.DANGER
+		return
+	ph.queue_free()
+	t.texture = tex
+	var s := Vector2(tex.get_size())
+	var k := minf(max_side / s.x, max_side / s.y)
+	t.custom_minimum_size = s * minf(k, 1.0 if s.x >= 200 else k)
+
+func _view_image(tex: Texture2D) -> void:
+	var layer := Control.new()
+	layer.theme = UI.theme
+	layer.z_index = 160
+	layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.94)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(dim)
+	var t := TextureRect.new()
+	t.texture = tex
+	t.set_anchors_preset(Control.PRESET_FULL_RECT)
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	layer.add_child(t)
+	dim.gui_input.connect(func(e):
+		if e is InputEventMouseButton and e.pressed:
+			layer.queue_free())
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var x := UI.icon_button("x", func(): layer.queue_free(), "soft")
+	x.position = Vector2(size.x - 110, 40)
+	layer.add_child(x)
+	get_tree().root.add_child(layer)
+
+# ---------------------------------------------------------------- الضغط المطوّل: نسخ / حذف
+
+var holding := false
+
+func _attach_hold(node: Control, m: Dictionary, mine: bool) -> void:
+	var t := Timer.new()
+	t.one_shot = true
+	t.wait_time = 0.5
+	node.add_child(t)
+	var origin := Vector2.ZERO
+	t.timeout.connect(func():
+		holding = true
+		_message_menu(m, mine)
+		get_tree().create_timer(0.4).timeout.connect(func(): holding = false))
+	node.gui_input.connect(func(e):
+		if e is InputEventMouseButton:
+			if e.pressed:
+				origin = e.position
+				t.start()
+			else:
+				t.stop()
+		elif e is InputEventMouseMotion and t.time_left > 0.0 and e.position.distance_to(origin) > 24.0:
+			t.stop())
+	if node.mouse_filter == Control.MOUSE_FILTER_IGNORE:
+		node.mouse_filter = Control.MOUSE_FILTER_PASS
+
+func _message_menu(m: Dictionary, mine: bool) -> void:
+	var items := []
+	var txt := str(m.get("body", ""))
+	if str(m.get("kind", "text")) == "text" and txt != "":
+		items.append({"text": "نسخ النص", "icon": "copy", "cb": func(): DisplayServer.clipboard_set(txt)})
+	var role := str(conv.get("my_role", "member"))
+	if mine or role == "owner" or role == "admin" or Api.is_dev():
+		var mid := int(m.id)
+		items.append({"text": "حذف الرسالة", "icon": "trash-2", "danger": true, "cb": func(): _delete(mid)})
+	if not items.is_empty():
+		UI.sheet("", items)
+
+func _delete(mid: int) -> void:
+	if await Api.delete_message(mid):
+		if nodes.has(mid) and is_instance_valid(nodes[mid]):
+			nodes[mid].queue_free()
+		nodes.erase(mid)
+	else:
+		UI.toast("تعذر حذف الرسالة")

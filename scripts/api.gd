@@ -5,7 +5,8 @@ const URL := "https://wewfvzshhbtyudngjjda.supabase.co"
 const KEY := "sb_publishable_SlVHomOc76kbgTA1xt_XIQ_YdgUGdHJ"
 const EMAIL_DOMAIN := "@users.majlis.app"
 const SESSION_FILE := "user://session.cfg"
-const PROFILE_FIELDS := "id,username,display_name,avatar_url,is_bot"
+const PROFILE_FIELDS := "id,username,display_name,avatar_url,is_bot,verified,role,bio,banned"
+const ZENO_USERNAME := "zeno_ai"
 
 var access := ""
 var refresh_token := ""
@@ -90,6 +91,9 @@ func login(username: String, password: String) -> String:
 		return "حدث خطأ، حاول مرة أخرى"
 	if not await load_me():
 		return "تعذر تحميل حسابك"
+	if bool(me.get("banned", false)):
+		logout()
+		return "هذا الحساب محظور"
 	return ""
 
 func signup(username: String, password: String, display: String) -> String:
@@ -143,41 +147,41 @@ func search_users(q: String) -> Array:
 	var r: Dictionary = await call_api(HTTPClient.METHOD_GET, path)
 	return r.data if r.ok and typeof(r.data) == TYPE_ARRAY else []
 
-## كل محادثاتي مع الأعضاء وآخر رسالة
+## كل محادثاتي (دالة واحدة في الخادم). كل عنصر جاهز للعرض
 func my_conversations() -> Array:
-	var sel := "conversation_id,conversations(id,is_group,name,created_at,conversation_members(user_id,profiles(%s)))" % PROFILE_FIELDS
-	var r: Dictionary = await call_api(HTTPClient.METHOD_GET,
-		"/rest/v1/conversation_members?user_id=eq.%s&select=%s" % [me.get("id", ""), sel])
+	var r: Dictionary = await call_api(HTTPClient.METHOD_POST, "/rest/v1/rpc/my_conversations", {})
 	if not r.ok or typeof(r.data) != TYPE_ARRAY:
 		return []
-	var last: Dictionary = await call_api(HTTPClient.METHOD_GET,
-		"/rest/v1/messages?select=conversation_id,body,created_at&order=id.desc&limit=80")
-	var latest := {}
-	if last.ok and typeof(last.data) == TYPE_ARRAY:
-		for m in last.data:
-			if not latest.has(m.conversation_id):
-				latest[m.conversation_id] = m
 	var out := []
-	for row in r.data:
-		var c: Dictionary = row.conversations
-		var title := ""
-		var other := {}
-		if c.is_group:
-			title = str(c.get("name", "")) if c.get("name", "") != null else ""
-			if title == "":
-				title = "مجموعة"
-		else:
-			for mem in c.conversation_members:
-				if mem.user_id != me.get("id", "") and mem.profiles != null:
-					other = mem.profiles
-					title = str(other.get("display_name", other.username))
-		var lm = latest.get(c.id, null)
-		out.append({"id": c.id, "is_group": c.is_group, "title": title,
-			"username": str(other.get("username", title)), "display_name": title,
-			"avatar_url": other.get("avatar_url", null), "is_bot": other.get("is_bot", false),
-			"last": lm.body if lm else "", "time": lm.created_at if lm else c.created_at})
-	out.sort_custom(func(a, b): return str(a.time) > str(b.time))
+	for c in r.data:
+		out.append(conv_from_row(c))
 	return out
+
+## يحوّل صف الخادم إلى القاموس الذي تستخدمه الشاشات
+func conv_from_row(c: Dictionary) -> Dictionary:
+	var kind := str(c.get("kind", "direct"))
+	var other: Dictionary = c.get("other") if typeof(c.get("other")) == TYPE_DICTIONARY else {}
+	var title := str(c.get("name", "")) if c.get("name") != null else ""
+	if kind == "direct":
+		title = str(other.get("display_name", other.get("username", "")))
+	elif title == "":
+		title = "قناة" if kind == "channel" else "مجموعة"
+	var lk := str(c.get("last_kind", "text")) if c.get("last_kind") != null else ""
+	var last := ""
+	if c.get("last_id") != null:
+		match lk:
+			"image": last = "📷 صورة"
+			"sticker": last = "🙂 ملصق"
+			_: last = str(c.get("last_body", ""))
+	return {"id": str(c.id), "kind": kind, "is_group": kind != "direct", "title": title,
+		"display_name": title, "username": str(other.get("username", title)),
+		"avatar_url": other.get("avatar_url", null), "is_bot": other.get("is_bot", false),
+		"verified": other.get("verified", false), "role": other.get("role", "user"),
+		"other_id": str(other.get("id", "")), "bio": other.get("bio", null),
+		"description": c.get("description", null), "handle": c.get("handle", null),
+		"is_public": c.get("is_public", false), "my_role": str(c.get("my_role", "member")),
+		"members": int(c.get("members", 0)), "unread": int(c.get("unread", 0)),
+		"last": last, "time": str(c.get("last_at", ""))}
 
 func start_direct(other_id: String) -> String:
 	var r: Dictionary = await call_api(HTTPClient.METHOD_POST, "/rest/v1/rpc/start_direct_chat", {"other_user": other_id})
@@ -188,9 +192,116 @@ func create_group(group_name: String, ids: Array) -> String:
 		{"group_name": group_name, "member_ids": ids})
 	return str(r.data) if r.ok and r.data != null else ""
 
+## ينشئ قناة. يرجع {id} أو {err}
+func create_channel(chan_name: String, desc: String, handle: String, is_public: bool) -> Dictionary:
+	var r: Dictionary = await call_api(HTTPClient.METHOD_POST, "/rest/v1/rpc/create_channel",
+		{"chan_name": chan_name, "chan_desc": desc, "chan_handle": handle, "chan_public": is_public})
+	if r.ok and r.data != null:
+		return {"id": str(r.data)}
+	var m := _err_text(r)
+	if m.contains("handle taken"):
+		return {"err": "هذا المعرّف محجوز، اختر غيره"}
+	if m.contains("bad handle") or m.contains("needs a handle"):
+		return {"err": "المعرّف: 3 إلى 30 حرفاً إنجليزياً صغيراً أو أرقاماً أو _"}
+	if m.contains("channel limit"):
+		return {"err": "وصلت للحد الأقصى من القنوات"}
+	return {"err": "تعذر إنشاء القناة"}
+
+func _err_text(r: Dictionary) -> String:
+	if typeof(r.data) == TYPE_DICTIONARY:
+		return str(r.data.get("message", ""))
+	return ""
+
+## RPC عامة. ترجع true عند النجاح
+func rpc_ok(fn: String, body := {}) -> bool:
+	var r: Dictionary = await call_api(HTTPClient.METHOD_POST, "/rest/v1/rpc/" + fn, body)
+	return r.ok
+
+func rpc_data(fn: String, body := {}):
+	var r: Dictionary = await call_api(HTTPClient.METHOD_POST, "/rest/v1/rpc/" + fn, body)
+	return r.data if r.ok else null
+
+func discover_channels(q: String) -> Array:
+	var d = await rpc_data("discover_channels", {"q": q})
+	return d if typeof(d) == TYPE_ARRAY else []
+
+func join_channel(id: String) -> bool:
+	return await rpc_ok("join_channel", {"conv": id})
+
+func leave_conversation(id: String) -> bool:
+	return await rpc_ok("leave_conversation", {"conv": id})
+
+func delete_conversation(id: String) -> bool:
+	return await rpc_ok("delete_conversation", {"conv": id})
+
+func add_members(id: String, ids: Array) -> bool:
+	return await rpc_ok("add_members", {"conv": id, "ids": ids})
+
+func remove_member(id: String, uid: String) -> bool:
+	return await rpc_ok("remove_member", {"conv": id, "target": uid})
+
+func set_member_role(id: String, uid: String, role: String) -> bool:
+	return await rpc_ok("set_member_role", {"conv": id, "target": uid, "new_role": role})
+
+func update_conversation(id: String, new_name: String, desc: String) -> bool:
+	return await rpc_ok("update_conversation", {"conv": id, "new_name": new_name, "new_desc": desc})
+
+func delete_message(mid: int) -> bool:
+	return await rpc_ok("delete_message", {"mid": mid})
+
+func mark_read(conv: String, up_to: int) -> void:
+	await rpc_ok("mark_read", {"conv": conv, "up_to": up_to})
+
+## أعضاء محادثة مع أدوارهم
+func members(conv: String) -> Array:
+	var r: Dictionary = await call_api(HTTPClient.METHOD_GET,
+		"/rest/v1/conversation_members?conversation_id=eq.%s&select=user_id,role,profiles(%s)&order=joined_at.asc&limit=500" % [conv, PROFILE_FIELDS])
+	return r.data if r.ok and typeof(r.data) == TYPE_ARRAY else []
+
+var _zeno_id := ""
+
+## معرّف Zeno AI (يُجلب مرة واحدة)
+func zeno_id() -> String:
+	if _zeno_id == "":
+		var r: Dictionary = await call_api(HTTPClient.METHOD_GET, "/rest/v1/profiles?username=eq.%s&select=id" % ZENO_USERNAME)
+		if r.ok and typeof(r.data) == TYPE_ARRAY and r.data.size() > 0:
+			_zeno_id = str(r.data[0].id)
+	return _zeno_id
+
+## محادثتي المباشرة مع Zeno AI، جاهزة للفتح. يرجع {} عند الفشل
+func zeno_conversation() -> Dictionary:
+	var zid := await zeno_id()
+	if zid == "":
+		return {}
+	var cid := await start_direct(zid)
+	if cid == "":
+		return {}
+	return {"id": cid, "kind": "direct", "is_group": false, "title": "Zeno AI", "display_name": "Zeno AI",
+		"username": ZENO_USERNAME, "avatar_url": null, "is_bot": true, "verified": true, "role": "user",
+		"other_id": zid, "my_role": "member", "members": 2}
+
+# ---------------------------------------------------------------- المطوّر
+
+func is_dev() -> bool:
+	return str(me.get("role", "")) == "developer"
+
+func dev_stats() -> Dictionary:
+	var d = await rpc_data("dev_stats")
+	return d if typeof(d) == TYPE_DICTIONARY else {}
+
+func dev_users(q: String) -> Array:
+	var d = await rpc_data("dev_list_users", {"q": q})
+	return d if typeof(d) == TYPE_ARRAY else []
+
+func dev_set_verified(uid: String, val: bool) -> bool:
+	return await rpc_ok("dev_set_verified", {"target": uid, "val": val})
+
+func dev_set_banned(uid: String, val: bool) -> bool:
+	return await rpc_ok("dev_set_banned", {"target": uid, "val": val})
+
 ## الرسائل الأحدث من after_id. عند 0 تُجلب آخر 60 رسالة.
 func fetch_messages(conv: String, after_id: int) -> Array:
-	var sel := "id,body,created_at,sender_id,profiles(username,display_name,avatar_url,is_bot)"
+	var sel := "id,body,kind,media_path,created_at,sender_id,profiles(username,display_name,avatar_url,is_bot,verified,role)"
 	var path := "/rest/v1/messages?conversation_id=eq.%s&select=%s" % [conv, sel]
 	if after_id == 0:
 		path += "&order=id.desc&limit=60"
@@ -204,16 +315,39 @@ func fetch_messages(conv: String, after_id: int) -> Array:
 		arr.reverse()
 	return arr
 
-func send_message(conv: String, body: String) -> bool:
-	var r: Dictionary = await call_api(HTTPClient.METHOD_POST, "/rest/v1/messages",
-		{"conversation_id": conv, "body": body})
-	return r.ok
+## يرسل رسالة (text/image/sticker). يرجع معرّفها، أو 0 عند الفشل
+func send_message(conv: String, body: String, kind := "text", media_path := "") -> int:
+	var payload := {"conversation_id": conv, "body": body, "kind": kind}
+	if media_path != "":
+		payload["media_path"] = media_path
+	var r: Dictionary = await call_api(HTTPClient.METHOD_POST, "/rest/v1/messages", payload, ["Prefer: return=representation"])
+	if r.ok and typeof(r.data) == TYPE_ARRAY and r.data.size() > 0:
+		return int(r.data[0].id)
+	return 0
+
+## يطلب من Zeno AI الرد على رسالة (الخادم يقرر إن كانت موجهة له). لا ننتظر النتيجة
+func ask_zeno(message_id: int) -> void:
+	await call_api(HTTPClient.METHOD_POST, "/functions/v1/zeno", {"message_id": message_id})
+
+## يرفع صورة محادثة JPEG ويرجع مسارها في التخزين، أو "" عند الفشل
+func upload_media(conv: String, jpg: PackedByteArray) -> String:
+	var path := "%s/%s-%d.jpg" % [conv, me.get("id", ""), int(Time.get_unix_time_from_system() * 1000)]
+	var res: Dictionary = await _upload("/storage/v1/object/chat-media/" + path, jpg, false)
+	if res.code == 401 and refresh_token != "" and await refresh():
+		res = await _upload("/storage/v1/object/chat-media/" + path, jpg, false)
+	return path if res.ok else ""
 
 func update_name(display: String) -> bool:
 	var r: Dictionary = await call_api(HTTPClient.METHOD_PATCH, "/rest/v1/profiles?id=eq.%s" % me.get("id", ""),
 		{"display_name": display})
 	if r.ok:
 		me["display_name"] = display
+	return r.ok
+
+func update_bio(bio: String) -> bool:
+	var r: Dictionary = await call_api(HTTPClient.METHOD_PATCH, "/rest/v1/profiles?id=eq.%s" % me.get("id", ""), {"bio": bio})
+	if r.ok:
+		me["bio"] = bio
 	return r.ok
 
 ## يرفع صورة JPEG إلى مجلد المستخدم ثم يحفظ رابطها في ملفه. يرجع "" أو رسالة خطأ
@@ -233,11 +367,11 @@ func upload_avatar(jpg: PackedByteArray) -> String:
 	me["avatar_url"] = url
 	return ""
 
-func _upload(path: String, bytes: PackedByteArray) -> Dictionary:
+func _upload(path: String, bytes: PackedByteArray, upsert := true) -> Dictionary:
 	var http := HTTPRequest.new()
 	http.timeout = 40.0
 	add_child(http)
-	var headers := ["apikey: " + KEY, "Authorization: Bearer " + access, "Content-Type: image/jpeg", "x-upsert: true"]
+	var headers := ["apikey: " + KEY, "Authorization: Bearer " + access, "Content-Type: image/jpeg", "x-upsert: " + ("true" if upsert else "false")]
 	var err := http.request_raw(URL + path, headers, HTTPClient.METHOD_POST, bytes)
 	if err != OK:
 		http.queue_free()
@@ -252,7 +386,7 @@ var _images := {}   # url -> Texture2D أو null أثناء التحميل
 var _waiting := {}  # url -> عدد المنتظرين
 
 ## يحمّل صورة من رابط عام ويحتفظ بها في الذاكرة. يرجع null عند الفشل
-func fetch_image(url: String) -> Texture2D:
+func fetch_image(url: String, authed := false) -> Texture2D:
 	if _images.has(url) and _images[url] != null:
 		return _images[url]
 	if _waiting.has(url):
@@ -264,7 +398,10 @@ func fetch_image(url: String) -> Texture2D:
 	http.timeout = 20.0
 	add_child(http)
 	var tex: Texture2D = null
-	if http.request(url) == OK:
+	var hdrs := PackedStringArray()
+	if authed:
+		hdrs = PackedStringArray(["apikey: " + KEY, "Authorization: Bearer " + access])
+	if http.request(url, hdrs) == OK:
 		var res: Array = await http.request_completed
 		if res[0] == HTTPRequest.RESULT_SUCCESS and res[1] == 200:
 			var img := Image.new()
@@ -307,3 +444,7 @@ func _bots_call(body: Dictionary) -> Dictionary:
 		"bad_name": return {"err": "اكتب اسماً يظهر للبوت"}
 		"too_many": return {"err": "وصلت للحد الأقصى: 5 بوتات"}
 		_: return {"err": "تعذر تنفيذ الطلب، حاول مرة أخرى"}
+
+## صورة محادثة خاصة (تتطلب أن تكون عضواً)
+func fetch_media(path: String) -> Texture2D:
+	return await fetch_image("%s/storage/v1/object/authenticated/chat-media/%s" % [URL, path], true)

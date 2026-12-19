@@ -21,7 +21,7 @@ func _ready() -> void:
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 12)
 	head_bg.add_child(head)
-	head.add_child(UI.icon_button("arrow-right", back))
+	head.add_child(UI.icon_button("arrow-left", back))
 	var t := UI.label("بوتاتي", 30, UI.TEXT)
 	t.add_theme_font_override("font", UI.font_black)
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -42,7 +42,7 @@ func _ready() -> void:
 	inner.add_theme_constant_override("separation", 18)
 	pad.add_child(inner)
 
-	var intro := UI.label("البوت حساب آلي في مجلس يرد على الرسائل بحسب برنامج تشغّله أنت. لا يحتاج رقم هاتف: له اسم مستخدم ومفتاح سري فقط.", 22, UI.MUTED)
+	var intro := UI.label("البوت حساب آلي في ZenoChat يرد على الرسائل بحسب برنامج تشغّله أنت. لا يحتاج رقم هاتف: له اسم مستخدم ومفتاح سري فقط.", 22, UI.MUTED)
 	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	inner.add_child(intro)
 

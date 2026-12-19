@@ -1,20 +1,24 @@
 extends Node
-## التصميم الموحد لتطبيق مجلس: فحمي هادئ وذهبي خافت، خطوط فاصلة رفيعة، أيقونات Lucide
+## التصميم الموحد لتطبيق ZenoChat: أزرق ليلي مع تدرجات سماوية، أيقونات Lucide
+## ملاحظة: الثابت GOLD هو لون التمييز الأساسي (أزرق الآن) وبقي اسمه القديم حتى لا تتغير بقية الشاشات.
 
-const BG := Color("0d1117")
-const PANEL := Color("131922")
-const CARD := Color("1a212c")
-const CARD2 := Color("232c3a")
-const LINE := Color("252d3a")
-const GOLD := Color("d9ae4f")
-const GOLD_DARK := Color("a8832f")
-const INK := Color("0d1117")
-const TEXT := Color("e9e7e2")
-const MUTED := Color("8b94a5")
-const DANGER := Color("e5645f")
+const BG := Color("0a1428")
+const BG2 := Color("0d2457")
+const PANEL := Color("0f1c36")
+const CARD := Color("142547")
+const CARD2 := Color("1b3260")
+const LINE := Color("21386a")
+const GOLD := Color("2f8cff")
+const GOLD_DARK := Color("1d6fd6")
+const CYAN := Color("27c4f5")
+const DEV := Color("f0b840")
+const INK := Color("ffffff")
+const TEXT := Color("eef3ff")
+const MUTED := Color("8da2c8")
+const DANGER := Color("ff5d6c")
 
 # ألوان الحروف الأولى عند غياب الصورة (تُختار بثبات من اسم المستخدم)
-const TONES := ["c9a24a", "5f9ea0", "8e7cc3", "c2746b", "6c8ebf", "7aa874", "b77f9e", "a8896c"]
+const TONES := ["2f8cff", "27c4f5", "7c6cf0", "e0607e", "3aa981", "f0883e", "b05fd6", "4f8ea8"]
 
 var theme: Theme
 var font: FontFile = preload("res://fonts/ui.ttf")
@@ -178,6 +182,117 @@ func toast(text: String) -> void:
 	tw.tween_property(l, "modulate:a", 0.0, 0.4)
 	tw.tween_callback(l.queue_free)
 
+## أيقونة صغيرة ملونة
+func icon_rect(n: String, size := 32, color := Color.WHITE) -> TextureRect:
+	var t := TextureRect.new()
+	t.texture = icon(n)
+	t.custom_minimum_size = Vector2(size, size)
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	t.modulate = color
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	t.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return t
+
+## الشعار (أيقونة التطبيق)
+func logo(size: float) -> TextureRect:
+	var t := TextureRect.new()
+	t.texture = load("res://icon.svg")
+	t.custom_minimum_size = Vector2(size, size)
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return t
+
+## اسم مع شارات: التوثيق (أزرق) والمطوّر (ذهبي)
+func name_row(text: String, size := 28, verified := false, developer := false, color := TEXT, center := false) -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_theme_constant_override("separation", 8)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var l := label(text, size, color)
+	l.add_theme_font_override("font", font_black)
+	l.clip_text = true
+	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if center:
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	else:
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(l)
+	if developer:
+		h.add_child(icon_rect("shield-check", int(size * 0.85), DEV))
+	elif verified:
+		h.add_child(icon_rect("badge-check", int(size * 0.85), CYAN))
+	return h
+
+## زر شريحة للتصفية: مفعّل = أزرق ممتلئ
+func chip(text: String, on: bool, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(0, 64)
+	b.add_theme_font_size_override("font_size", 24)
+	var n := box(GOLD if on else CARD, 32, Color(0, 0, 0, 0) if on else LINE, 0 if on else 1)
+	n.content_margin_left = 30
+	n.content_margin_right = 30
+	n.content_margin_top = 8
+	n.content_margin_bottom = 8
+	for st in ["normal", "hover", "pressed"]:
+		b.add_theme_stylebox_override(st, n)
+	for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(k, INK if on else MUTED)
+	b.pressed.connect(cb)
+	return b
+
+## نافذة سفلية بخيارات: items = [{text, icon, cb, danger}]
+func sheet(title: String, items: Array) -> void:
+	var layer := Control.new()
+	layer.theme = theme
+	layer.z_index = 150
+	layer.layout_direction = Control.LAYOUT_DIRECTION_LTR
+	layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.6)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.gui_input.connect(func(e):
+		if e is InputEventMouseButton and e.pressed:
+			layer.queue_free())
+	layer.add_child(dim)
+	var panel := PanelContainer.new()
+	var st := box(PANEL, 34, LINE, 1)
+	st.corner_radius_bottom_left = 0
+	st.corner_radius_bottom_right = 0
+	st.set_content_margin_all(26)
+	panel.add_theme_stylebox_override("panel", st)
+	panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 12)
+	panel.add_child(col)
+	if title != "":
+		var t := label(title, 24, MUTED)
+		t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		col.add_child(t)
+	for it in items:
+		var danger: bool = it.get("danger", false)
+		var b := button(str(it.text), func():
+			layer.queue_free()
+			it.cb.call(), "soft", str(it.get("icon", "")))
+		b.custom_minimum_size.y = 80
+		if danger:
+			for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
+				b.add_theme_color_override(k, DANGER)
+		col.add_child(b)
+	var cancel := button("إلغاء", func(): layer.queue_free(), "ghost")
+	cancel.custom_minimum_size.y = 72
+	col.add_child(cancel)
+	layer.add_child(panel)
+	get_tree().root.add_child(layer)
+
+func confirm(text: String, ok_text: String, cb: Callable, danger := true) -> void:
+	sheet(text, [{"text": ok_text, "icon": "check", "cb": cb, "danger": danger}])
+
 ## الوقت المحلي HH:MM من نص ISO بتوقيت UTC
 func local_hm(iso: String) -> String:
 	if iso.length() < 19:
@@ -186,6 +301,22 @@ func local_hm(iso: String) -> String:
 	unix += int(Time.get_time_zone_from_system().get("bias", 0)) * 60
 	var d := Time.get_datetime_dict_from_unix_time(int(unix))
 	return "%02d:%02d" % [d.hour, d.minute]
+
+## وقت مختصر لقائمة المحادثات: اليوم الساعة، وإلا "أمس" أو التاريخ
+func short_time(iso: String) -> String:
+	if iso.length() < 19:
+		return ""
+	var bias := int(Time.get_time_zone_from_system().get("bias", 0)) * 60
+	var t := int(Time.get_unix_time_from_datetime_string(iso.substr(0, 19))) + bias
+	var now := int(Time.get_unix_time_from_system()) + bias
+	var d := t / 86400
+	var nd := now / 86400
+	if d == nd:
+		return local_hm(iso)
+	if d == nd - 1:
+		return "أمس"
+	var dt := Time.get_datetime_dict_from_unix_time(t)
+	return "%d/%d" % [dt.day, dt.month]
 
 ## صورة شخصية دائرية
 class Avatar extends Control:
@@ -197,18 +328,27 @@ class Avatar extends Control:
 	var photo: Texture2D
 	var url := ""
 	var group_tex: Texture2D
+	var special: Texture2D
 
 	func set_profile(p: Dictionary) -> void:
-		is_group = bool(p.get("is_group", false))
+		var kind := str(p.get("kind", ""))
+		is_group = bool(p.get("is_group", false)) or kind == "group" or kind == "channel"
+		special = null
+		if str(p.get("username", "")) == "zeno_ai":
+			special = UI.icon("sparkles")
 		is_bot = bool(p.get("is_bot", false)) if p.get("is_bot", false) != null else false
+		if special != null:
+			is_bot = false
 		if is_bot and bot_tex == null:
 			bot_tex = UI.icon("bot")
 		var nm := str(p.get("display_name", p.get("title", p.get("username", ""))))
 		initial = nm.substr(0, 1) if nm != "" else "؟"
 		color = UI.tone(str(p.get("username", nm)))
 		if is_group:
-			color = Color("3a4658")
-			group_tex = UI.icon("users-round")
+			color = UI.tone(nm)
+			group_tex = UI.icon("megaphone" if kind == "channel" else "users-round")
+		if special != null:
+			color = UI.GOLD
 		photo = null
 		url = str(p.get("avatar_url", "")) if p.get("avatar_url", "") != null else ""
 		queue_redraw()
@@ -249,7 +389,11 @@ class Avatar extends Control:
 			draw_colored_polygon(pts, Color.WHITE, uvs, photo)
 			return
 		draw_circle(c, r, color)
-		if is_group and group_tex != null:
+		if special != null:
+			draw_arc(c, r - 2.0, 0, TAU, 48, UI.CYAN, maxf(2.0, r * 0.06), true)
+			var ss := r * 1.1
+			draw_texture_rect(special, Rect2(c - Vector2(ss, ss) / 2.0, Vector2(ss, ss)), false, Color.WHITE)
+		elif is_group and group_tex != null:
 			var s := r * 1.0
 			draw_texture_rect(group_tex, Rect2(c - Vector2(s, s) / 2.0, Vector2(s, s)), false, Color.WHITE)
 		else:

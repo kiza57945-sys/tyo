@@ -5,12 +5,16 @@ signal picked(jpg: PackedByteArray, preview: Image)
 
 const SIDE := 384
 const MAX_BYTES := 15 * 1024 * 1024
+const MEDIA_SIDE := 1280
+
+## "avatar": قص مربع صغير. "media": صورة محادثة بنسبتها الأصلية (حتى 1280 بكسل)
+var mode := "avatar"
 
 func pick() -> void:
 	if not DisplayServer.has_feature(DisplayServer.FEATURE_NATIVE_DIALOG_FILE):
 		UI.toast("اختيار الصور غير مدعوم على هذا الجهاز")
 		return
-	var err := DisplayServer.file_dialog_show("اختر صورتك", "", "", false,
+	var err := DisplayServer.file_dialog_show("اختر صورتك" if mode == "avatar" else "اختر صورة للإرسال", "", "", false,
 		DisplayServer.FILE_DIALOG_MODE_OPEN_FILE,
 		PackedStringArray(["*.jpg,*.jpeg,*.png,*.webp;صور"]), _on_dialog)
 	if err != OK:
@@ -22,7 +26,7 @@ func _on_dialog(ok: bool, paths: PackedStringArray, _filter: int) -> void:
 
 func _load(path: String) -> void:
 	var bytes := FileAccess.get_file_as_bytes(path)
-	var res := prepare(bytes)
+	var res := prepare(bytes) if mode == "avatar" else prepare_media(bytes)
 	if res.is_empty():
 		UI.toast("تعذر قراءة هذه الصورة، جرّب صورة أخرى")
 		return
@@ -51,6 +55,43 @@ static func prepare(bytes: PackedByteArray) -> Dictionary:
 	if side != SIDE:
 		img.resize(SIDE, SIDE, Image.INTERPOLATE_LANCZOS)
 	return {"jpg": img.save_jpg_to_buffer(0.85), "image": img}
+
+## صورة للمحادثة: تصحيح الاتجاه وتصغير الضلع الأطول إلى 1280 ثم JPEG. يرجع {jpg, image} أو {}
+static func prepare_media(bytes: PackedByteArray) -> Dictionary:
+	var img := _decode(bytes)
+	if img == null:
+		return {}
+	var longest := maxi(img.get_width(), img.get_height())
+	if longest > MEDIA_SIDE:
+		var k := float(MEDIA_SIDE) / float(longest)
+		img.resize(maxi(1, int(img.get_width() * k)), maxi(1, int(img.get_height() * k)), Image.INTERPOLATE_LANCZOS)
+	var q := 0.85
+	var jpg := img.save_jpg_to_buffer(q)
+	while jpg.size() > 4_500_000 and q > 0.4:
+		q -= 0.15
+		jpg = img.save_jpg_to_buffer(q)
+	if jpg.size() > 4_900_000:
+		return {}
+	return {"jpg": jpg, "image": img}
+
+static func _decode(bytes: PackedByteArray) -> Image:
+	if bytes.size() < 12 or bytes.size() > MAX_BYTES:
+		return null
+	var img := Image.new()
+	var err := ERR_FILE_UNRECOGNIZED
+	var orientation := 1
+	if bytes[0] == 0xFF and bytes[1] == 0xD8:
+		err = img.load_jpg_from_buffer(bytes)
+		orientation = _exif_orientation(bytes)
+	elif bytes[0] == 0x89 and bytes[1] == 0x50:
+		err = img.load_png_from_buffer(bytes)
+	elif bytes[0] == 0x52 and bytes[1] == 0x49:
+		err = img.load_webp_from_buffer(bytes)
+	if err != OK or img.is_empty():
+		return null
+	img.convert(Image.FORMAT_RGB8)
+	_apply_orientation(img, orientation)
+	return img
 
 static func _apply_orientation(img: Image, o: int) -> void:
 	match o:
