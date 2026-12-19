@@ -137,16 +137,18 @@ func _user_id() -> String:
 
 # ---------------------------------------------------------------- البيانات
 
+## بحث باسم المستخدم الكامل فقط (الخصوصية: لا يظهر الجميع للجميع)
 func search_users(q: String) -> Array:
 	var clean := ""
-	for ch in q.strip_edges().to_lower():
+	for ch in q.strip_edges().to_lower().trim_prefix("@"):
 		if (ch >= "a" and ch <= "z") or (ch >= "0" and ch <= "9") or ch == "_":
 			clean += ch
-	var path := "/rest/v1/profiles?select=%s&id=neq.%s&order=created_at.desc&limit=30" % [PROFILE_FIELDS, me.get("id", "")]
-	if clean != "":
-		path += "&or=(username.ilike.*%s*,display_name.ilike.*%s*)" % [clean, clean]
-	var r: Dictionary = await call_api(HTTPClient.METHOD_GET, path)
-	return r.data if r.ok and typeof(r.data) == TYPE_ARRAY else []
+	if clean.length() < 3:
+		return []
+	var r: Dictionary = await call_api(HTTPClient.METHOD_POST, "/rest/v1/rpc/find_user", {"uname": clean})
+	if r.ok and typeof(r.data) == TYPE_DICTIONARY and r.data.has("id"):
+		return [r.data]
+	return []
 
 ## كل محادثاتي (دالة واحدة في الخادم). كل عنصر جاهز للعرض
 func my_conversations() -> Array:
@@ -264,9 +266,9 @@ var _zeno_id := ""
 ## معرّف Zeno AI (يُجلب مرة واحدة)
 func zeno_id() -> String:
 	if _zeno_id == "":
-		var r: Dictionary = await call_api(HTTPClient.METHOD_GET, "/rest/v1/profiles?username=eq.%s&select=id" % ZENO_USERNAME)
-		if r.ok and typeof(r.data) == TYPE_ARRAY and r.data.size() > 0:
-			_zeno_id = str(r.data[0].id)
+		var r: Dictionary = await call_api(HTTPClient.METHOD_POST, "/rest/v1/rpc/find_user", {"uname": ZENO_USERNAME})
+		if r.ok and typeof(r.data) == TYPE_DICTIONARY and r.data.has("id"):
+			_zeno_id = str(r.data.id)
 	return _zeno_id
 
 ## محادثتي المباشرة مع Zeno AI، جاهزة للفتح. يرجع {} عند الفشل
@@ -280,6 +282,19 @@ func zeno_conversation() -> Dictionary:
 	return {"id": cid, "kind": "direct", "is_group": false, "title": "Zeno AI", "display_name": "Zeno AI",
 		"username": ZENO_USERNAME, "avatar_url": null, "is_bot": true, "verified": true, "role": "user",
 		"other_id": zid, "my_role": "member", "members": 2}
+
+## محادثتي مع BotFather (صانع البوتات)
+func botfather_conversation() -> Dictionary:
+	await call_api(HTTPClient.METHOD_POST, "/functions/v1/botfather", {"action": "setup"})
+	var r: Dictionary = await call_api(HTTPClient.METHOD_POST, "/rest/v1/rpc/find_user", {"uname": "botfather"})
+	if not r.ok or typeof(r.data) != TYPE_DICTIONARY or not r.data.has("id"):
+		return {}
+	var cid := await start_direct(str(r.data.id))
+	if cid == "":
+		return {}
+	return {"id": cid, "kind": "direct", "is_group": false, "title": "BotFather", "display_name": "BotFather",
+		"username": "botfather", "avatar_url": null, "is_bot": true, "verified": true, "role": "user",
+		"other_id": str(r.data.id), "my_role": "member", "members": 2}
 
 # ---------------------------------------------------------------- المطوّر
 
@@ -302,7 +317,7 @@ func dev_set_banned(uid: String, val: bool) -> bool:
 
 ## الرسائل الأحدث من after_id. عند 0 تُجلب آخر 60 رسالة.
 func fetch_messages(conv: String, after_id: int) -> Array:
-	var sel := "id,body,kind,media_path,created_at,sender_id,profiles(username,display_name,avatar_url,is_bot,verified,role)"
+	var sel := "id,body,kind,media_path,buttons,created_at,sender_id,profiles(username,display_name,avatar_url,is_bot,verified,role)"
 	var path := "/rest/v1/messages?conversation_id=eq.%s&select=%s" % [conv, sel]
 	if after_id == 0:
 		path += "&order=id.desc&limit=60"
@@ -327,6 +342,14 @@ func send_message(conv: String, body: String, kind := "text", media_path := "") 
 	return 0
 
 ## يطلب من Zeno AI الرد على رسالة (الخادم يقرر إن كانت موجهة له). لا ننتظر النتيجة
+func press_button(message_id: int, data: String, in_botfather: bool) -> void:
+	var r: Dictionary = await call_api(HTTPClient.METHOD_POST, "/rest/v1/rpc/press_button", {"mid": message_id, "btn_data": data})
+	if in_botfather and r.ok:
+		await call_api(HTTPClient.METHOD_POST, "/functions/v1/botfather", {"callback_id": int(r.data)})
+
+func ask_botfather(message_id: int) -> void:
+	await call_api(HTTPClient.METHOD_POST, "/functions/v1/botfather", {"message_id": message_id})
+
 func ask_zeno(message_id: int) -> void:
 	await call_api(HTTPClient.METHOD_POST, "/functions/v1/zeno", {"message_id": message_id})
 

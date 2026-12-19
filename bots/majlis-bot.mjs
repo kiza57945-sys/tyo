@@ -37,6 +37,8 @@ export class MajlisBot {
     this.log = o.log ?? ((m) => console.log(`[${new Date().toISOString()}] ${m}`));
     this.commands = new Map();
     this.textHandlers = [];
+    this.buttonHandlers = [];
+    this.lastCb = 0;
     this.access = "";
     this.refresh = "";
     this.expiresAt = 0;
@@ -48,6 +50,12 @@ export class MajlisBot {
   /** أمر يبدأ بشرطة مائلة: bot.command("ping", ctx => ...) — يعمل بالعربية أيضاً: "مساعدة" */
   command(name, handler) {
     this.commands.set(name.replace(/^\//, "").toLowerCase(), handler);
+    return this;
+  }
+
+  /** معالج لضغطات الأزرار: bot.onButton(ctx => ctx.reply(ctx.data)) */
+  onButton(handler) {
+    this.buttonHandlers.push(handler);
     return this;
   }
 
@@ -108,13 +116,25 @@ export class MajlisBot {
   // ------------------------------------------------------------ الإرسال
 
   /** يرسل نصاً إلى محادثة، وينقسم تلقائياً إن تجاوز الحد */
-  async send(conversationId, text) {
+  /** يطبّع الأزرار: [[{text,data}]] صفوف (≤8 صفوف، ≤4 بالصف). يقبل أيضاً مصفوفة مسطحة */
+  static buttons(b) {
+    if (!Array.isArray(b) || !b.length) return undefined;
+    const rows = (Array.isArray(b[0]) ? b : b.map((x) => [x])).slice(0, 8)
+      .map((row) => row.slice(0, 4).map((x) => ({ text: String(x.text).slice(0, 40), data: String(x.data).slice(0, 64) })));
+    return rows;
+  }
+
+  /** يرسل نصاً (opts.buttons اختياري، يُرفق بآخر جزء) */
+  async send(conversationId, text, opts = {}) {
     const s = String(text);
+    const buttons = MajlisBot.buttons(opts.buttons);
     for (let i = 0; i < s.length || i === 0; i += MAX_BODY) {
       const part = s.slice(i, i + MAX_BODY);
       if (part.trim() === "") return;
-      const r = await this.#fetch("/rest/v1/messages", {
-        method: "POST", body: { conversation_id: conversationId, body: part } });
+      const last = i + MAX_BODY >= s.length;
+      const body = { conversation_id: conversationId, body: part };
+      if (buttons && last) body.buttons = buttons;
+      const r = await this.#fetch("/rest/v1/messages", { method: "POST", body });
       if (!r.ok) throw new Error(`تعذر الإرسال (${r.status})`);
     }
   }
@@ -170,7 +190,7 @@ export class MajlisBot {
       text: msg.body,
       conversationId: msg.conversation_id,
       sender: { id: msg.sender_id, username: sender.username, name: sender.display_name, isBot: !!sender.is_bot },
-      reply: (t) => this.send(msg.conversation_id, t),
+      reply: (t, o) => this.send(msg.conversation_id, t, o),
     };
     try {
       if (cmd?.other) return;
@@ -200,6 +220,23 @@ export class MajlisBot {
     }
   }
 
+  async #pollButtons() {
+    if (!this.buttonHandlers.length) return;
+    const sel = "id,message_id,conversation_id,user_id,data,user:profiles!user_id(username,display_name,is_bot)";
+    const r = await this.#fetch(`/rest/v1/bot_callbacks?select=${sel}&id=gt.${this.lastCb}&order=id.asc&limit=50`);
+    if (!r.ok) return;
+    for (const c of r.data ?? []) {
+      this.lastCb = Math.max(this.lastCb, Number(c.id));
+      const ctx = {
+        bot: this, data: c.data, messageId: c.message_id, conversationId: c.conversation_id,
+        sender: { id: c.user_id, username: c.user?.username, name: c.user?.display_name },
+        reply: (t, o) => this.send(c.conversation_id, t, o),
+      };
+      try { for (const h of this.buttonHandlers) await h(ctx); }
+      catch (e) { this.log(`خطأ في زر ${c.id}: ${e.message}`); }
+    }
+  }
+
   async #loadMe() {
     const uid = JSON.parse(Buffer.from(this.access.split(".")[1], "base64url").toString()).sub;
     const r = await this.#fetch(`/rest/v1/profiles?id=eq.${uid}&select=id,username,display_name,is_bot`);
@@ -214,12 +251,15 @@ export class MajlisBot {
     await this.#loadMe();
     const r = await this.#fetch("/rest/v1/messages?select=id&order=id.desc&limit=1");
     this.lastId = Number(r.data?.[0]?.id ?? 0);
+    const cb = await this.#fetch("/rest/v1/bot_callbacks?select=id&order=id.desc&limit=1");
+    this.lastCb = Number(cb.data?.[0]?.id ?? 0);
     this.running = true;
     this.log(`البوت @${this.me.username} يعمل. الأوامر: ${[...this.commands.keys()].map((c) => "/" + c).join(" ")}`);
     let fails = 0;
     while (this.running) {
       try {
         await this.#poll();
+        await this.#pollButtons();
         fails = 0;
         await sleep(this.pollMs);
       } catch (e) {

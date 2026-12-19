@@ -16,7 +16,7 @@ func pick() -> void:
 		return
 	var err := DisplayServer.file_dialog_show("اختر صورتك" if mode == "avatar" else "اختر صورة للإرسال", "", "", false,
 		DisplayServer.FILE_DIALOG_MODE_OPEN_FILE,
-		PackedStringArray(["*.jpg,*.jpeg,*.png,*.webp;صور"]), _on_dialog)
+		PackedStringArray(["*.jpg,*.jpeg,*.png,*.webp;صور;image/*"]), _on_dialog)
 	if err != OK:
 		UI.toast("تعذر فتح معرض الصور")
 

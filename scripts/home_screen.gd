@@ -536,6 +536,9 @@ func _build_zeno() -> Control:
 	var go := UI.button("ابدأ المحادثة", func(): _open_zeno(""), "gold", "sparkles")
 	go.custom_minimum_size.y = 92
 	v.add_child(go)
+	var bf := UI.button("BotFather — اصنع بوتك الخاص", _open_botfather, "soft", "bot")
+	bf.custom_minimum_size.y = 84
+	v.add_child(bf)
 	var h := UI.label("جرّب أن تكتب:", 23, UI.MUTED)
 	v.add_child(h)
 	for ex in ["اشرح لي الذكاء الاصطناعي ببساطة", "/imagine غروب الشمس على الصحراء", "/sticker قطة سعيدة", "اكتب لي رسالة اعتذار مهذبة"]:
@@ -548,6 +551,14 @@ func _build_zeno() -> Control:
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(note)
 	return scroll
+
+func _open_botfather() -> void:
+	var conv: Dictionary = await Api.botfather_conversation()
+	if conv.is_empty():
+		UI.toast("تعذر فتح BotFather")
+		return
+	conv["prefill"] = "/help"
+	open_chat.emit(conv)
 
 func _open_zeno(prefill: String) -> void:
 	var conv: Dictionary = await Api.zeno_conversation()

@@ -40,7 +40,7 @@ func _ready() -> void:
 		group_name = UI.field("اسم المجموعة")
 		group_name.max_length = 60
 		head_col.add_child(group_name)
-	search = UI.field("ابحث بالاسم أو اسم المستخدم")
+	search = UI.field("اكتب اسم المستخدم كاملًا (مثل zeno_ai)")
 	search.text_changed.connect(_on_text)
 	head_col.add_child(search)
 
@@ -92,7 +92,7 @@ func render() -> void:
 	for c in list.get_children():
 		c.queue_free()
 	if people.is_empty():
-		var l := UI.label("لا يوجد أحد بهذا الاسم", 24, UI.MUTED)
+		var l := UI.label("اكتب اسم المستخدم كاملًا للعثور على الشخص" if search.text.strip_edges().length() < 3 else "لا يوجد مستخدم بهذا الاسم", 24, UI.MUTED)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		var m := MarginContainer.new()
 		m.add_theme_constant_override("margin_top", 60)

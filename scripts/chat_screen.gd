@@ -299,6 +299,8 @@ func _send() -> void:
 		if _triggers_zeno(text):
 			_set_zeno_waiting(true)
 			Api.ask_zeno(id)
+		elif str(conv.get("username", "")) == "botfather":
+			Api.ask_botfather(id)
 		_poll()
 	else:
 		node.queue_free()
@@ -363,6 +365,12 @@ func _bubble(m: Dictionary) -> Control:
 	else:
 		content = _bubble_content(m, mine, grouped, prof, kind)
 	_attach_hold(content, m, mine)
+	if typeof(m.get("buttons")) == TYPE_ARRAY and not m.buttons.is_empty():
+		var wrap := VBoxContainer.new()
+		wrap.add_theme_constant_override("separation", 8)
+		wrap.add_child(content)
+		wrap.add_child(_buttons_view(m))
+		content = wrap
 
 	# LTR: رسائلي على اليمين وغيري على اليسار
 	if mine:
@@ -376,6 +384,26 @@ func _bubble(m: Dictionary) -> Control:
 		row.add_child(content)
 		row.add_child(spacer)
 	return row
+
+func _press(mid: int, data: String) -> void:
+	UI.toast("تم")
+	Api.press_button(mid, data, str(conv.get("username", "")) == "botfather")
+
+func _buttons_view(m: Dictionary) -> Control:
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 6)
+	for row in m.buttons:
+		if typeof(row) != TYPE_ARRAY:
+			continue
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 6)
+		for b in row:
+			var btn := UI.button(str(b.get("text", "")), _press.bind(int(m.id), str(b.get("data", ""))))
+			btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			btn.custom_minimum_size.y = 72
+			h.add_child(btn)
+		col.add_child(h)
+	return col
 
 func _bubble_content(m: Dictionary, mine: bool, grouped: bool, prof, kind: String) -> Control:
 	var bubble := PanelContainer.new()
