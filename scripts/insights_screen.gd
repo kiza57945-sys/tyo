@@ -12,8 +12,16 @@ var tab := 0
 var tab_btns: Array = []
 
 func _ready() -> void:
-	var bg := ColorRect.new()
-	bg.color = UI.INK
+	var bg := TextureRect.new()
+	var g := Gradient.new()
+	g.set_color(0, UI.BG2)
+	g.set_color(1, UI.BG)
+	var gt := GradientTexture2D.new()
+	gt.gradient = g
+	gt.fill_from = Vector2(0.5, 0)
+	gt.fill_to = Vector2(0.5, 0.6)
+	bg.texture = gt
+	bg.stretch_mode = TextureRect.STRETCH_SCALE
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 	var col := VBoxContainer.new()
@@ -30,14 +38,22 @@ func _ready() -> void:
 	t.add_theme_font_override("font", UI.font_black)
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(t)
+	var tabs_wrap := MarginContainer.new()
+	for sd in ["left", "right"]:
+		tabs_wrap.add_theme_constant_override("margin_" + sd, 18)
+	for sd in ["top", "bottom"]:
+		tabs_wrap.add_theme_constant_override("margin_" + sd, 12)
+	col.add_child(tabs_wrap)
+	var seg := PanelContainer.new()
+	seg.add_theme_stylebox_override("panel", UI.box(UI.PANEL, 26, UI.LINE, 1))
+	tabs_wrap.add_child(seg)
 	var tabs := HBoxContainer.new()
-	tabs.add_theme_constant_override("separation", 8)
-	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
-	col.add_child(tabs)
+	tabs.add_theme_constant_override("separation", 4)
+	seg.add_child(tabs)
 	var names := ["المتابعون", "النمو", "الوصول"]
 	for i in names.size():
 		var idx := i
-		var b := UI.button(names[i], func(): _set_tab(idx), "gold" if i == 0 else "soft")
+		var b := UI.button(names[i], func(): _set_tab(idx), "soft")
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tabs.add_child(b)
 		tab_btns.append(b)
@@ -45,10 +61,17 @@ func _ready() -> void:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	col.add_child(scroll)
+	var pad := MarginContainer.new()
+	pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for sd in ["left", "right"]:
+		pad.add_theme_constant_override("margin_" + sd, 18)
+	for sd in ["top", "bottom"]:
+		pad.add_theme_constant_override("margin_" + sd, 6)
+	scroll.add_child(pad)
 	body = VBoxContainer.new()
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", 14)
-	scroll.add_child(body)
+	pad.add_child(body)
 	body.add_child(UI.label("جارٍ التحميل…", 22, UI.MUTED))
 	var d = await Api.rpc_data("channel_insights", {"p_conv": conv_id, "p_days": 30})
 	if typeof(d) != TYPE_DICTIONARY:
@@ -68,7 +91,7 @@ func _clear() -> void:
 
 func _card() -> VBoxContainer:
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", UI.box(UI.CARD, 18, UI.LINE, 1))
+	p.add_theme_stylebox_override("panel", UI.box(UI.CARD, 22, UI.LINE, 1))
 	var m := MarginContainer.new()
 	for s in ["left", "right", "top", "bottom"]:
 		m.add_theme_constant_override("margin_" + s, 18)
@@ -88,7 +111,15 @@ func _big(v: Control, num: String, sub: String) -> void:
 func _render() -> void:
 	_clear()
 	for i in tab_btns.size():
-		tab_btns[i].modulate = Color(1, 1, 1, 1.0 if i == tab else 0.55)
+		var tb: Button = tab_btns[i]
+		var on := i == tab
+		var sb := UI.box(UI.GOLD if on else Color(0, 0, 0, 0), 22)
+		for st in ["normal", "hover", "pressed", "focus"]:
+			tb.add_theme_stylebox_override(st, sb)
+		tb.add_theme_color_override("font_color", Color.WHITE if on else UI.MUTED)
+		tb.add_theme_color_override("font_hover_color", Color.WHITE if on else UI.MUTED)
+		tb.add_theme_color_override("font_pressed_color", Color.WHITE)
+		tb.add_theme_color_override("font_focus_color", Color.WHITE if on else UI.MUTED)
 	if data.is_empty():
 		return
 	var total := int(data.get("total", 0))
@@ -181,7 +212,7 @@ func _bar(text: String, v: int, mx: int) -> Control:
 	pb.value = v
 	pb.custom_minimum_size = Vector2(0, 10)
 	pb.add_theme_stylebox_override("background", UI.box(UI.LINE, 6))
-	pb.add_theme_stylebox_override("fill", UI.box(C_NET, 6))
+	pb.add_theme_stylebox_override("fill", UI.box(UI.CYAN, 6))
 	col.add_child(pb)
 	return col
 
