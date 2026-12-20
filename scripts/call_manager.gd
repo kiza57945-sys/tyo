@@ -3,8 +3,8 @@ extends Node
 ## مكالمات صوتية بين شخصين. التشوير عبر جدول calls، والصوت يمر عبر Supabase Realtime (Broadcast)
 ## بصيغة μ-law عند 8kHz (جودة هاتف). لا يوجد إلغاء صدى: يُفضّل استخدام سماعة الرأس.
 
-const RATE := 16000        # جودة أعلى من 8kHz
-const CHUNK := 1600        # 100 ملّي ثانية (تأخير أقل)
+const RATE := 24000        # أعلى جودة عملية عبر Realtime
+const CHUNK := 2400        # 100 ملّي ثانية (تأخير أقل)
 const RING_SECONDS := 45.0
 
 var state := "idle"        # idle | out | in | active
@@ -367,15 +367,19 @@ func _play(b64: String, rate := 8000) -> void:
 			var f := _unmulaw(bytes[i])
 			frames[i] = Vector2(f, f)
 	else:
-		# طرف بنسخة قديمة (8kHz): نضاعف العينات بالاستيفاء الخطي
-		frames.resize(bytes.size() * 2)
-		var prev := 0.0
+		# طرف بمعدل مختلف: إعادة أخذ عينات خطية إلى معدلنا
+		var src := PackedFloat32Array()
+		src.resize(bytes.size())
 		for i in bytes.size():
-			var f := _unmulaw(bytes[i])
-			var mid := (prev + f) * 0.5
-			frames[i * 2] = Vector2(mid, mid)
-			frames[i * 2 + 1] = Vector2(f, f)
-			prev = f
+			src[i] = _unmulaw(bytes[i])
+		var n := int(float(src.size()) * RATE / float(maxi(rate, 4000)))
+		frames.resize(n)
+		for i in n:
+			var pos := float(i) * (src.size() - 1) / float(maxi(n - 1, 1))
+			var i0 := int(pos)
+			var i1 := mini(i0 + 1, src.size() - 1)
+			var f: float = lerpf(src[i0], src[i1], pos - i0)
+			frames[i] = Vector2(f, f)
 	if playback.can_push_buffer(frames.size()):
 		playback.push_buffer(frames)
 

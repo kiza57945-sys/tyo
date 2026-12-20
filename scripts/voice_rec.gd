@@ -2,7 +2,7 @@ class_name VoiceRec
 extends Node
 ## تسجيل رسالة صوتية: ميكروفون 8kHz أحادي بصيغة WAV (16 بت)
 
-const RATE := 22050
+const RATE := 44100
 var max_seconds := 120
 
 var recording := false
