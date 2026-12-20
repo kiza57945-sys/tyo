@@ -37,6 +37,7 @@ func _ready() -> void:
 		await get_tree().create_timer(left / 1000.0).timeout
 	booting = false
 	Updater.mark_boot_ok()
+	_announce_update.call_deferred()
 	var hb := Timer.new()
 	hb.wait_time = 45.0
 	hb.timeout.connect(func(): if not Api.me.is_empty(): Api.heartbeat())
@@ -57,6 +58,15 @@ func _ready() -> void:
 func _pull_update() -> void:
 	if await Updater.check(self):
 		UI.toast("تم تنزيل تحديث جديد، سيُطبّق عند إعادة فتح التطبيق ✨")
+
+func _announce_update() -> void:
+	var code := Api.app_code()
+	var seen := int(UI.pref("seen_code", 0))
+	if code > 0 and seen > 0 and code > seen:
+		await get_tree().create_timer(1.0).timeout
+		UI.toast("✨ تم تحديث التطبيق تلقائياً إلى الإصدار %d" % code)
+	if code != seen:
+		UI.set_pref("seen_code", code)
 
 func _check_update() -> void:
 	var rel: Dictionary = await Api.latest_release()
