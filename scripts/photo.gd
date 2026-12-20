@@ -71,7 +71,7 @@ static func prepare(bytes: PackedByteArray) -> Dictionary:
 		err = img.load_webp_from_buffer(bytes)
 	if err != OK or img.is_empty():
 		return {}
-	img.convert(Image.FORMAT_RGB8)
+	_flatten(img)
 	_apply_orientation(img, orientation)
 	var side := mini(img.get_width(), img.get_height())
 	img = img.get_region(Rect2i((img.get_width() - side) / 2, (img.get_height() - side) / 2, side, side))
@@ -112,9 +112,19 @@ static func _decode(bytes: PackedByteArray) -> Image:
 		err = img.load_webp_from_buffer(bytes)
 	if err != OK or img.is_empty():
 		return null
-	img.convert(Image.FORMAT_RGB8)
+	_flatten(img)
 	_apply_orientation(img, orientation)
 	return img
+
+## الصور الشفافة (PNG/WebP): نضعها على خلفية بيضاء بدل أن تصير سوداء أو شفافة
+static func _flatten(img: Image) -> void:
+	if img.detect_alpha() != Image.ALPHA_NONE:
+		img.convert(Image.FORMAT_RGBA8)
+		var bg := Image.create(img.get_width(), img.get_height(), false, Image.FORMAT_RGBA8)
+		bg.fill(Color.WHITE)
+		bg.blend_rect(img, Rect2i(Vector2i.ZERO, img.get_size()), Vector2i.ZERO)
+		img.copy_from(bg)
+	img.convert(Image.FORMAT_RGB8)
 
 static func _apply_orientation(img: Image, o: int) -> void:
 	match o:

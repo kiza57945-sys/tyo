@@ -9,16 +9,23 @@ signal open_files
 const DIRS := ["/storage/emulated/0/DCIM/Camera", "/storage/emulated/0/DCIM", "/storage/emulated/0/Pictures", "/storage/emulated/0/Pictures/Screenshots",
 	"/storage/emulated/0/DCIM/Screenshots", "/storage/emulated/0/Download", "/storage/emulated/0/WhatsApp/Media/WhatsApp Images"]
 const THUMB := 230
+const Photo := preload("res://scripts/photo.gd")
+const KScroll := preload("res://scripts/kscroll.gd")
 
 var files: Array = []   # {path, time}
 var grid: GridContainer
 var scroll: ScrollContainer
 var loaded := 0
 var empty_label: Label
+var view: Array = []   # الملفات المعروضة حسب الألبوم المختار
+var albums: Dictionary = {}
+var chips: HBoxContainer
+var album := ""
 
 func _ready() -> void:
 	theme = UI.theme
 	z_index = 210
+	mouse_filter = Control.MOUSE_FILTER_STOP
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	var bg := ColorRect.new()
 	bg.color = UI.BG
@@ -38,7 +45,14 @@ func _ready() -> void:
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(t)
 	head.add_child(UI.icon_button("folder", func(): open_files.emit(); queue_free()))
-	scroll = ScrollContainer.new()
+	var chip_scroll := ScrollContainer.new()
+	chip_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	chip_scroll.custom_minimum_size.y = 84
+	col.add_child(chip_scroll)
+	chips = HBoxContainer.new()
+	chips.add_theme_constant_override("separation", 8)
+	chip_scroll.add_child(chips)
+	scroll = KScroll.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	col.add_child(scroll)
@@ -73,7 +87,8 @@ func _scan() -> void:
 				var p: String = d + "/" + f
 				if not seen.has(p):
 					seen[p] = true
-					files.append({"path": p, "time": FileAccess.get_modified_time(p)})
+					files.append({"path": p, "time": FileAccess.get_modified_time(p), "dir": d.get_file()})
+					albums[d.get_file()] = int(albums.get(d.get_file(), 0)) + 1
 	files.sort_custom(func(a, b): return a.time > b.time)
 	if files.is_empty():
 		# لا نترك المستخدم أمام شاشة فارغة: ننتقل مباشرة لمنتقي الملفات في النظام
@@ -81,15 +96,41 @@ func _scan() -> void:
 		queue_free()
 		return
 	empty_label.queue_free()
+	_build_chips()
+	_apply_album("")
+
+func _build_chips() -> void:
+	var names: Array = [""]
+	var keys: Array = albums.keys()
+	keys.sort_custom(func(a, b): return int(albums[a]) > int(albums[b]))
+	names.append_array(keys)
+	for n in names:
+		var nm: String = n
+		var b := UI.button("الكل (%d)" % files.size() if nm == "" else "%s (%d)" % [nm, int(albums[nm])], func(): _apply_album(nm), "soft")
+		b.set_meta("album", nm)
+		chips.add_child(b)
+
+func _apply_album(a: String) -> void:
+	album = a
+	for b in chips.get_children():
+		var on: bool = str(b.get_meta("album")) == a
+		var sb := UI.box(UI.GOLD if on else UI.CARD, 22)
+		for st in ["normal", "hover", "pressed", "focus"]:
+			b.add_theme_stylebox_override(st, sb)
+	view = files if a == "" else files.filter(func(f): return f.dir == a)
+	for c in grid.get_children():
+		c.queue_free()
+	loaded = 0
+	scroll.scroll_vertical = 0
 	_more()
 
 func _more() -> void:
-	if loaded >= files.size():
+	if loaded >= view.size():
 		return
 	var bar := scroll.get_v_scroll_bar()
 	if loaded > 0 and bar.value < bar.max_value - scroll.size.y - 600:
 		return
-	var end := mini(loaded + 24, files.size())
+	var end := mini(loaded + 24, view.size())
 	var start := loaded
 	loaded = end
 	for i in range(start, end):
@@ -97,9 +138,9 @@ func _more() -> void:
 		cell.custom_minimum_size = Vector2(THUMB, THUMB)
 		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		cell.clip_contents = true
-		cell.flat = true
-		cell.add_theme_stylebox_override("normal", UI.box(UI.CARD, 6))
-		var p: String = files[i].path
+		for st in ["normal", "hover", "pressed", "focus"]:
+			cell.add_theme_stylebox_override(st, UI.box(UI.CARD, 6))
+		var p: String = view[i].path
 		cell.pressed.connect(func(): picked.emit(p); queue_free())
 		grid.add_child(cell)
 		_thumb(cell, p)
@@ -108,8 +149,9 @@ func _thumb(cell: Button, path: String) -> void:
 	await get_tree().process_frame
 	if not is_instance_valid(cell):
 		return
-	var img := Image.load_from_file(path)
+	var img: Image = Photo._decode(FileAccess.get_file_as_bytes(path))
 	if img == null or img.is_empty():
+		cell.text = "🖼"
 		return
 	var s := float(THUMB) / float(mini(img.get_width(), img.get_height()))
 	img.resize(maxi(1, int(img.get_width() * s)), maxi(1, int(img.get_height() * s)), Image.INTERPOLATE_BILINEAR)
