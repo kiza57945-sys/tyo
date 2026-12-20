@@ -109,7 +109,7 @@ func icon_flipped(n: String) -> Texture2D:
 
 func label(text: String, size := 24, color := TEXT) -> Label:
 	var l := Label.new()
-	l.text = text
+	l.text = I18n.t(text)
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", color)
 	return l
@@ -120,7 +120,7 @@ func tone(seed_text: String) -> Color:
 ## نمط الزر: "gold" ذهبي، "soft" رمادي مائل للأزرق، "ghost" بلا خلفية
 func button(text: String, cb: Callable, kind := "soft", icon_name := "") -> Button:
 	var b := Button.new()
-	b.text = text
+	b.text = I18n.t(text)
 	b.custom_minimum_size = Vector2(76 if text == "" else 140, 76)
 	var normal: StyleBox
 	var hover: StyleBox
@@ -167,7 +167,7 @@ func icon_button(icon_name: String, cb: Callable, kind := "ghost") -> Button:
 
 func field(placeholder: String, secret := false) -> LineEdit:
 	var e := LineEdit.new()
-	e.placeholder_text = placeholder
+	e.placeholder_text = I18n.t(placeholder)
 	e.secret = secret
 	e.custom_minimum_size.y = 80
 	e.context_menu_enabled = false
@@ -209,6 +209,7 @@ func avatar(p: Dictionary, size := 72) -> Avatar:
 	return a
 
 func toast(text: String) -> void:
+	text = I18n.t(text)
 	var l := label(text, 24)
 	l.theme = theme
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -289,6 +290,8 @@ func chip(text: String, on: bool, cb: Callable) -> Button:
 
 ## نافذة سفلية بخيارات: items = [{text, icon, cb, danger}]
 func sheet(title: String, items: Array) -> void:
+	title = I18n.t(title)
+	items = items.map(func(it): return it.merged({"text": I18n.t(str(it.get("text", "")))}))
 	var layer := Control.new()
 	layer.theme = theme
 	layer.z_index = 150

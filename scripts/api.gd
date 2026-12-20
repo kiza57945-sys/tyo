@@ -120,6 +120,10 @@ func load_me() -> bool:
 	var r: Dictionary = await call_api(HTTPClient.METHOD_GET, "/rest/v1/profiles?id=eq.%s&select=%s" % [uid, PROFILE_FIELDS])
 	if r.ok and typeof(r.data) == TYPE_ARRAY and r.data.size() > 0:
 		me = r.data[0]
+		# حماية من التحايل على الحظر: ربط الحساب بالجهاز، فأي حساب جديد على جهاز محظور يُحظر
+		var dv = await rpc_data("register_device", {"did": OS.get_unique_id()})
+		if typeof(dv) == TYPE_DICTIONARY and bool(dv.get("banned", false)):
+			me["banned"] = true
 		var f := FileAccess.open(ME_CACHE, FileAccess.WRITE)
 		if f:
 			f.store_string(JSON.stringify(me))

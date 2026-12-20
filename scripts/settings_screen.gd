@@ -53,7 +53,7 @@ func _ready() -> void:
 	_row(list, "palette", "الشكل", "الثيم والألوان", _theme_menu)
 	_row(list, "bell", "الإشعارات", "الصوت والاهتزاز", _notif)
 	_row(list, "settings", "التخزين والبيانات", "مسح الذاكرة المؤقتة", _storage)
-	_row(list, "globe", "لغة التطبيق", "العربية", func(): UI.toast("العربية هي اللغة المتاحة حالياً"))
+	_row(list, "globe", "لغة التطبيق", I18n.LANGS[I18n.lang()], _lang_menu)
 	if not bool(Api.me.get("is_bot", false)):
 		_row(list, "bot", "بوتاتي", "إنشاء وإدارة البوتات", func(): open_bots.emit())
 	if Api.is_dev():
@@ -169,3 +169,12 @@ func _help() -> void:
 			if m.has_method("_pull_update"):
 				await m._pull_update()
 				UI.toast("اكتمل التحقق")}])
+
+func _lang_menu() -> void:
+	var items := []
+	for k in I18n.LANGS.keys():
+		var key: String = k
+		items.append({"text": I18n.LANGS[k] + ("  ✓" if key == I18n.lang() else ""), "icon": "globe", "cb": func():
+			UI.set_pref("lang", key)
+			get_tree().reload_current_scene()})
+	UI.sheet("لغة التطبيق", items)
