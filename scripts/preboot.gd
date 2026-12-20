@@ -22,3 +22,13 @@ func _init() -> void:
 			cf.set_value("s", "pending", false)
 			cf.set_value("s", "sha256", "")
 			cf.save(STATE)
+	_apply_runtime_settings()
+
+## إعدادات المحرك القابلة للتغيير وقت التشغيل: تُقرأ من res://runtime_settings.cfg
+## (يمكن تحديث هذا الملف عبر update.pck). كل مفتاح في القسم [settings] يُطبَّق كما هو.
+func _apply_runtime_settings() -> void:
+	var cf := ConfigFile.new()
+	if cf.load("res://runtime_settings.cfg") != OK:
+		return
+	for k in cf.get_section_keys("settings"):
+		ProjectSettings.set_setting(k, cf.get_value("settings", k))
