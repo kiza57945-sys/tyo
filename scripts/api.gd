@@ -5,6 +5,7 @@ const URL := "https://wewfvzshhbtyudngjjda.supabase.co"
 const KEY := "sb_publishable_SlVHomOc76kbgTA1xt_XIQ_YdgUGdHJ"
 const EMAIL_DOMAIN := "@users.majlis.app"
 const SESSION_FILE := "user://session.cfg"
+const ME_CACHE := "user://me.json"
 const PROFILE_FIELDS := "id,username,display_name,avatar_url,is_bot,verified,role,bio,banned"
 const ZENO_USERNAME := "zeno_ai"
 
@@ -75,6 +76,7 @@ func refresh() -> bool:
 
 func logout() -> void:
 	DirAccess.remove_absolute("user://convs.json")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(ME_CACHE))
 	access = ""
 	refresh_token = ""
 	me = {}
@@ -118,7 +120,18 @@ func load_me() -> bool:
 	var r: Dictionary = await call_api(HTTPClient.METHOD_GET, "/rest/v1/profiles?id=eq.%s&select=%s" % [uid, PROFILE_FIELDS])
 	if r.ok and typeof(r.data) == TYPE_ARRAY and r.data.size() > 0:
 		me = r.data[0]
+		var f := FileAccess.open(ME_CACHE, FileAccess.WRITE)
+		if f:
+			f.store_string(JSON.stringify(me))
 		return true
+	# بلا إنترنت أو خطأ خادم مؤقت: نعمل بالنسخة المحفوظة بدل تسجيل الخروج
+	if r.code == 0 or r.code >= 500:
+		var f2 := FileAccess.open(ME_CACHE, FileAccess.READ)
+		if f2:
+			var d = JSON.parse_string(f2.get_as_text())
+			if typeof(d) == TYPE_DICTIONARY and str(d.get("id", "")) == uid:
+				me = d
+				return true
 	return false
 
 ## معرّف المستخدم من حقل sub في الرمز
