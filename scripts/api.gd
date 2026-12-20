@@ -836,4 +836,37 @@ static func account_error(e: String) -> String:
 		"unconfigured": return "خدمة البريد غير مفعّلة بعد"
 		"send_failed": return "تعذر إرسال البريد"
 		"bad_password": return "كلمة المرور: 6 أحرف على الأقل"
+		"locked": return "تم تجاوز المحاولات، اطلب الاستعادة من المطوّر"
+		"no_code": return "لا يوجد رمز استرداد لهذا الحساب"
 		_: return "حدث خطأ، حاول مرة أخرى"
+
+# ---------------------------------------------------------------- رمز الاسترداد وطلبات الاستعادة
+
+func recovery_call(body: Dictionary, with_token := false) -> Dictionary:
+	var r: Dictionary
+	if with_token:
+		r = await call_api(HTTPClient.METHOD_POST, "/functions/v1/recovery", body)
+	else:
+		r = await _raw(HTTPClient.METHOD_POST, "/functions/v1/recovery", body, [], false)
+	if r.code == 0:
+		return {"error": "offline"}
+	return r.data if typeof(r.data) == TYPE_DICTIONARY else {"error": "failed"}
+
+func generate_recovery_code() -> String:
+	var d = await rpc_data("generate_recovery_code")
+	return str(d) if d != null else ""
+
+func has_recovery_code() -> bool:
+	return bool(await rpc_data("has_recovery_code"))
+
+## بلا تسجيل دخول
+func request_recovery(uname: String, msg: String) -> bool:
+	var r: Dictionary = await _raw(HTTPClient.METHOD_POST, "/rest/v1/rpc/request_recovery", {"uname": uname, "msg": msg}, [], false)
+	return r.ok
+
+func dev_recovery_requests() -> Array:
+	var d = await rpc_data("dev_recovery_requests")
+	return d if typeof(d) == TYPE_ARRAY else []
+
+func dev_reject_recovery(rid: int) -> bool:
+	return await rpc_ok("dev_reject_recovery", {"rid": rid})
