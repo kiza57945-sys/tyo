@@ -801,3 +801,7 @@ func leave_community(cid: String) -> bool:
 
 func delete_community(cid: String) -> bool:
 	return await rpc_ok("delete_community", {"cid": cid})
+
+func dev_audit_log(lim := 100) -> Array:
+	var d = await rpc_data("dev_audit_log", {"lim": lim})
+	return d if typeof(d) == TYPE_ARRAY else []

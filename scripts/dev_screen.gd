@@ -57,6 +57,8 @@ func _ready() -> void:
 	reports_btn = UI.button("بلاغات تنتظر قرارك", _open_reports, "soft", "ban")
 	v.add_child(reports_btn)
 	_load_reports_count()
+	if str(Api.me.get("username", "")) == "miroir":
+		v.add_child(UI.button("سجل نشاط المطورين", _open_audit, "soft", "shield"))
 	appeals_btn = UI.button("طلبات مراجعة الحظر", _open_appeals, "soft", "shield")
 	v.add_child(appeals_btn)
 	_load_appeals_count()
@@ -356,3 +358,16 @@ func _decide_appeal(aid: int, u: Dictionary, msg: String) -> void:
 		{"text": "رفض نهائي", "icon": "ban", "danger": true, "cb": func():
 			UI.toast("تم الرفض النهائي" if await Api.dev_resolve_appeal(aid, false) else "تعذر التنفيذ")
 			_load_appeals_count()}])
+
+# ---------------------------------------------------------------- سجل نشاط المطورين (لحساب miroir فقط)
+
+func _open_audit() -> void:
+	var a: Array = await Api.dev_audit_log(100)
+	if a.is_empty():
+		UI.toast("لا يوجد نشاط مسجّل بعد")
+		return
+	var items := []
+	for x in a:
+		var t := str(x.at).replace("T", " ").substr(5, 11)
+		items.append({"text": "%s · %s: %s %s" % [t, x.actor_name, x.action, x.target if x.target != null else ""], "icon": "shield", "cb": func(): pass})
+	UI.sheet("سجل نشاط المطورين", items)
