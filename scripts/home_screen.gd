@@ -1,5 +1,6 @@
 extends Control
 ## الرئيسية: المحادثات، القنوات، Zeno AI، مع شريط تنقل سفلي (الإعدادات تفتح ملفي)
+const KScroll := preload("res://scripts/kscroll.gd")
 
 signal open_chat(conv)
 signal open_people(mode)
@@ -273,7 +274,7 @@ func _build_chats() -> Control:
 	v.add_child(chips_scroll)
 	_render_chips()
 
-	var scroll := ScrollContainer.new()
+	var scroll := KScroll.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	v.add_child(scroll)
@@ -485,7 +486,7 @@ func _build_channels() -> Control:
 	jr.add_child(jb)
 	tv.add_child(jr)
 	v.add_child(top)
-	var scroll := ScrollContainer.new()
+	var scroll := KScroll.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	v.add_child(scroll)
@@ -570,7 +571,7 @@ func _join(c: Dictionary, joined: bool) -> void:
 # ---------------------------------------------------------------- Zeno AI
 
 func _build_zeno() -> Control:
-	var scroll := ScrollContainer.new()
+	var scroll := KScroll.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	var m := MarginContainer.new()
 	m.size_flags_horizontal = Control.SIZE_EXPAND_FILL

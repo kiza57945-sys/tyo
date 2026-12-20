@@ -1,5 +1,6 @@
 extends Control
 ## لوحة المطوّر: إحصاءات التطبيق، والتحكم بالحسابات (توثيق / حظر)
+const KScroll := preload("res://scripts/kscroll.gd")
 
 signal closed
 
@@ -11,6 +12,8 @@ var seq := 0
 var reports_btn: Button
 var appeals_btn: Button
 var users_cache: Array = []
+var devs_only := false
+var devs_btn: Button
 
 const LABELS := [["users", "المستخدمون"], ["bots", "البوتات"], ["groups", "المجموعات"], ["channels", "القنوات"],
 	["messages_24h", "رسائل اليوم"], ["ai_24h", "طلبات Zeno اليوم"], ["verified", "الموثّقون"], ["banned", "المحظورون"]]
@@ -32,7 +35,7 @@ func _ready() -> void:
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(t)
 
-	var scroll := ScrollContainer.new()
+	var scroll := KScroll.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	col.add_child(scroll)
@@ -58,6 +61,8 @@ func _ready() -> void:
 	v.add_child(appeals_btn)
 	_load_appeals_count()
 	v.add_child(UI.button("نشر إشعار تحديث", _publish_update, "soft", "arrow-down"))
+	devs_btn = UI.button("عرض حسابات المطورين فقط", _toggle_devs, "soft", "shield-check")
+	v.add_child(devs_btn)
 	var h := UI.label("الحسابات", 28, UI.TEXT)
 	h.add_theme_font_override("font", UI.font_black)
 	v.add_child(h)
@@ -107,7 +112,14 @@ func _load_users() -> void:
 		return
 	show_users(users)
 
+func _toggle_devs() -> void:
+	devs_only = not devs_only
+	devs_btn.text = "عرض كل الحسابات" if devs_only else "عرض حسابات المطورين فقط"
+	_load_users()
+
 func show_users(users: Array) -> void:
+	if devs_only:
+		users = users.filter(func(u): return str(u.get("role", "")) == "developer")
 	users_cache = users
 	for c in list.get_children():
 		c.queue_free()

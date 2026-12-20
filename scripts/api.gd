@@ -463,6 +463,23 @@ func press_button(message_id: int, data: String, in_botfather: bool) -> void:
 func ask_botfather(message_id: int) -> void:
 	await call_api(HTTPClient.METHOD_POST, "/functions/v1/botfather", {"message_id": message_id})
 
+## رسائل أقدم من before_id (تصاعدياً)
+func fetch_older(conv: String, before_id: int) -> Array:
+	var sel := "id,body,kind,media_path,buttons,reply_to,edited_at,created_at,sender_id,profiles(username,display_name,avatar_url,is_bot,verified,role)"
+	var r: Dictionary = await call_api(HTTPClient.METHOD_GET, "/rest/v1/messages?conversation_id=eq.%s&id=lt.%d&select=%s&order=id.desc&limit=40" % [conv, before_id, sel])
+	if not r.ok or typeof(r.data) != TYPE_ARRAY:
+		return []
+	var arr: Array = r.data
+	arr.reverse()
+	return arr
+
+## أدوات Zeno: summarize / replies (conversation_id) أو translate (text, to). يرجع النص أو ""
+func zeno_tool(action: String, conv := "", text := "", to := "ar") -> String:
+	var r: Dictionary = await call_api(HTTPClient.METHOD_POST, "/functions/v1/zeno-tools", {"action": action, "conversation_id": conv, "text": text, "to": to})
+	if typeof(r.data) == TYPE_DICTIONARY and r.data.has("text"):
+		return str(r.data.text)
+	return ""
+
 func ask_zeno(message_id: int) -> void:
 	await call_api(HTTPClient.METHOD_POST, "/functions/v1/zeno", {"message_id": message_id})
 

@@ -1,5 +1,6 @@
 extends Control
 ## شاشة المحادثة: نص وصور وملصقات، قنوات للقراءة فقط لغير المشرفين، وZeno AI
+const KScroll := preload("res://scripts/kscroll.gd")
 
 const Photo := preload("res://scripts/photo.gd")
 const Stickers := preload("res://scripts/stickers.gd")
@@ -55,6 +56,8 @@ var last_typing_sent := 0.0
 var search_edit: LineEdit
 var col_root: VBoxContainer
 var kb_lift := 0.0
+var loading_old := false
+var no_more_old := false
 var base_win_h := 0
 var kb_works := false
 var focus_t := 0.0
@@ -105,7 +108,7 @@ func _ready() -> void:
 	col_root = col
 	col.add_child(_header())
 
-	scroll = ScrollContainer.new()
+	scroll = KScroll.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	col.add_child(scroll)
@@ -206,6 +209,8 @@ func _header() -> Control:
 			var cm = get_tree().get_first_node_in_group("call_manager")
 			if cm != null:
 				cm.start(conv)))
+	if can_post:
+		head.add_child(UI.icon_button("sparkles", _ai_menu))
 	head.add_child(UI.icon_button("search", _toggle_search))
 	head.add_child(UI.icon_button("info", func(): open_info.emit(conv)))
 	return head_bg
@@ -735,6 +740,77 @@ func _process(d: float) -> void:
 	col_root.offset_bottom = -kb_lift
 	if target > 0.0:
 		_scroll_bottom()
+
+func _load_older() -> void:
+	var first := 0
+	for k in nodes.keys():
+		if int(k) > 0 and (first == 0 or int(k) < first):
+			first = int(k)
+	if first == 0:
+		return
+	loading_old = true
+	var older: Array = await Api.fetch_older(str(conv.id), first)
+	if not is_inside_tree():
+		return
+	if older.is_empty():
+		no_more_old = true
+		loading_old = false
+		return
+	var old_max := scroll.get_v_scroll_bar().max_value
+	var old_pos := scroll.scroll_vertical
+	var idx := 0
+	for m in older:
+		var mid := int(m.id)
+		if nodes.has(mid):
+			continue
+		msg_data[mid] = m
+		var node := _bubble(m)
+		nodes[mid] = node
+		msgs.add_child(node)
+		msgs.move_child(node, idx)
+		idx += 1
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if is_inside_tree():
+		scroll.scroll_vertical = old_pos + int(scroll.get_v_scroll_bar().max_value - old_max)
+	loading_old = false
+
+func _ai_menu() -> void:
+	UI.sheet("مساعد Zeno", [
+		{"text": "لخّص لي المحادثة (ما فاتني)", "icon": "sparkles", "cb": func(): _ai_run("summarize")},
+		{"text": "اقترح ردودًا سريعة", "icon": "zap", "cb": func(): _ai_run("replies")}])
+
+func _ai_run(action: String) -> void:
+	UI.toast("Zeno يفكّر…")
+	var t: String = await Api.zeno_tool(action, str(conv.id))
+	if t == "":
+		UI.toast("تعذّر تنفيذ الطلب الآن")
+		return
+	if action == "summarize":
+		UI.sheet("ملخص المحادثة", [{"text": t, "icon": "sparkles", "cb": func(): DisplayServer.clipboard_set(t)}])
+		return
+	var items := []
+	for line in t.split("\n", false):
+		var l := line.strip_edges().lstrip("-•*0123456789.) ").strip_edges()
+		if l != "" and items.size() < 3:
+			items.append({"text": l, "icon": "send", "cb": func():
+				if is_instance_valid(input):
+					input.text = l
+					input.grab_focus()
+					input.caret_column = l.length()})
+	if items.is_empty():
+		UI.toast("لا توجد اقتراحات")
+		return
+	UI.sheet("اقتراحات الرد", items)
+
+func _translate(txt: String) -> void:
+	UI.toast("جارٍ الترجمة…")
+	var arabic := RegEx.create_from_string("[\\x{0600}-\\x{06FF}]").search(txt) != null
+	var t: String = await Api.zeno_tool("translate", "", txt, "en" if arabic else "ar")
+	if t == "":
+		UI.toast("تعذّرت الترجمة")
+		return
+	UI.sheet("الترجمة", [{"text": t, "icon": "globe", "cb": func(): DisplayServer.clipboard_set(t)}])
 
 func _clear_ctx() -> void:
 	reply_id = 0
@@ -1329,6 +1405,7 @@ func _message_menu(m: Dictionary, mine: bool) -> void:
 		items.append({"text": "إعادة توجيه", "icon": "send", "cb": func(): _forward(m)})
 	if str(m.get("kind", "text")) == "text" and txt != "":
 		items.append({"text": "نسخ النص", "icon": "copy", "cb": func(): DisplayServer.clipboard_set(txt)})
+		items.append({"text": "ترجمة", "icon": "globe", "cb": func(): _translate(txt)})
 	var role := str(conv.get("my_role", "member"))
 	if mine or role == "owner" or role == "admin" or Api.is_dev():
 		var mid := int(m.id)
