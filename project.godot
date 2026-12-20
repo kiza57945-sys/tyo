@@ -9,6 +9,7 @@ boot_splash/bg_color=Color(0.04, 0.078, 0.157, 1)
 boot_splash/show_image=false
 
 [autoload]
+PreBoot="*res://scripts/preboot.gd"
 UI="*res://scripts/ui.gd"
 Api="*res://scripts/api.gd"
 
