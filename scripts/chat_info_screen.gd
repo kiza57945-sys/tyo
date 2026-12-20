@@ -201,6 +201,14 @@ func _render_actions() -> void:
 			actions_box.add_child(UI.button("إعدادات المجموعة والصلاحيات", _settings, "soft", "settings"))
 	if k == "direct" and Api.is_dev() and str(conv.get("other_id", "")) != "":
 		actions_box.add_child(UI.button("أدوات المطوّر", func(): _dev_sheet(str(conv.other_id), str(conv.title), bool(conv.get("verified", false)), false), "soft", "shield-check"))
+	if k != "direct" and Api.is_dev():
+		var vv := bool(conv.get("verified", false))
+		actions_box.add_child(UI.button("إلغاء توثيق القناة" if vv else "توثيق القناة", func():
+			if await Api.dev_set_conv_verified(str(conv.id), not vv):
+				conv["verified"] = not vv
+				UI.toast("تم التوثيق ✓" if not vv else "أُلغي التوثيق")
+			else:
+				UI.toast("تعذر التنفيذ"), "soft", "badge-check"))
 	actions_box.add_child(UI.button("تثبيت / إلغاء تثبيت في أعلى القائمة", func(): UI.toast("تم تثبيت المحادثة" if Pins.toggle(str(conv.id)) else "أُلغي التثبيت"), "soft", "pin"))
 	if k == "direct" or _can_manage():
 		actions_box.add_child(UI.button("رسائل ذاتية الاختفاء", _ttl_menu, "soft", "trash-2"))

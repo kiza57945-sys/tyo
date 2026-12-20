@@ -178,7 +178,7 @@ func conv_from_row(c: Dictionary) -> Dictionary:
 	return {"id": str(c.id), "kind": kind, "is_group": kind != "direct", "title": title,
 		"display_name": title, "username": str(other.get("username", title)),
 		"avatar_url": (c.get("avatar_url") if kind != "direct" else other.get("avatar_url", null)), "is_bot": other.get("is_bot", false),
-		"verified": other.get("verified", false), "role": other.get("role", "user"),
+		"verified": (bool(c.get("verified", false)) if kind != "direct" else other.get("verified", false)), "role": other.get("role", "user"),
 		"other_id": str(other.get("id", "")), "bio": other.get("bio", null),
 		"description": c.get("description", null), "handle": c.get("handle", null),
 		"is_public": c.get("is_public", false), "send_policy": str(c.get("send_policy", "all")), "edit_policy": str(c.get("edit_policy", "admins")), "add_policy": str(c.get("add_policy", "admins")), "pinned_id": int(c.get("pinned_id")) if c.get("pinned_id") != null else 0, "my_role": str(c.get("my_role", "member")),
@@ -419,6 +419,9 @@ func dev_stats() -> Dictionary:
 func dev_users(q: String) -> Array:
 	var d = await rpc_data("dev_list_users", {"q": q})
 	return d if typeof(d) == TYPE_ARRAY else []
+
+func dev_set_conv_verified(conv: String, val: bool) -> bool:
+	return await rpc_ok("dev_set_conv_verified", {"conv": conv, "val": val})
 
 func dev_set_verified(uid: String, val: bool) -> bool:
 	return await rpc_ok("dev_set_verified", {"target": uid, "val": val})
