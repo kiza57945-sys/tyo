@@ -2,7 +2,7 @@ class_name VoiceRec
 extends Node
 ## تسجيل رسالة صوتية: ميكروفون 8kHz أحادي بصيغة WAV (16 بت)
 
-const RATE := 8000
+const RATE := 22050
 var max_seconds := 120
 
 var recording := false
@@ -104,6 +104,6 @@ static func to_stream(wav: PackedByteArray) -> AudioStreamWAV:
 		return null
 	var s := AudioStreamWAV.new()
 	s.format = AudioStreamWAV.FORMAT_16_BITS
-	s.mix_rate = RATE
+	s.mix_rate = maxi(wav.decode_u32(24), 4000)
 	s.data = wav.slice(44)
 	return s
