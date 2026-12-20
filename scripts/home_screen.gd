@@ -1,6 +1,8 @@
 extends Control
 ## الرئيسية: المحادثات، القنوات، Zeno AI، مع شريط تنقل سفلي (الإعدادات تفتح ملفي)
 const KScroll := preload("res://scripts/kscroll.gd")
+const StatusScreen := preload("res://scripts/status_screen.gd")
+const Pins := preload("res://scripts/pins.gd")
 
 signal open_chat(conv)
 signal open_people(mode)
@@ -35,6 +37,7 @@ var chan_seq := 0
 var last_sig := ""
 var loader: Control
 var loaded := false
+var ticks := {}
 const CACHE := "user://convs.json"
 
 func _ready() -> void:
@@ -137,6 +140,7 @@ func _header() -> Control:
 	wm.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	brand.add_child(wm)
 	h.add_child(brand)
+	h.add_child(UI.icon_button("star", _open_status))
 	h.add_child(UI.icon_button("search", _toggle_search))
 	h.add_child(UI.icon_button("ellipsis-vertical", _top_menu))
 	return bg
@@ -202,6 +206,12 @@ func _toggle_search() -> void:
 	else:
 		search_edit.text = ""
 		_on_search("")
+
+func _open_status() -> void:
+	var s := StatusScreen.new()
+	s.set_anchors_preset(Control.PRESET_FULL_RECT)
+	s.closed.connect(func(): s.queue_free())
+	add_child(s)
 
 func _top_menu() -> void:
 	UI.sheet("", [
@@ -315,6 +325,10 @@ func refresh() -> void:
 		return
 	busy = true
 	var fresh: Array = await Api.my_conversations()
+	var tk: Dictionary = await Api.list_ticks()
+	if JSON.stringify(tk) != JSON.stringify(ticks):
+		ticks = tk
+		last_sig = ""
 	busy = false
 	if not is_inside_tree():
 		return
@@ -366,6 +380,16 @@ func _visible_convs() -> Array:
 		if query != "" and not str(c.title).to_lower().contains(query):
 			continue
 		out.append(c)
+	var pins: Array = Pins.all()
+	if not pins.is_empty():
+		var top := []
+		var rest := []
+		for c in out:
+			if str(c.id) in pins:
+				top.append(c)
+			else:
+				rest.append(c)
+		out = top + rest
 	return out
 
 func _render_list() -> void:
@@ -410,10 +434,15 @@ func _row(c: Dictionary) -> Control:
 	var nr := UI.name_row(str(c.title), 29, bool(c.get("verified", false)), is_dev)
 	if c.kind == "group":
 		nr.add_child(UI.icon_rect("users", 26, UI.MUTED))
+	if Pins.has(str(c.id)):
+		nr.add_child(UI.icon_rect("pin", 24, UI.MUTED))
 	text.add_child(nr)
 	var last_txt := str(c.last).replace("\n", " ").replace("\r", " ").strip_edges()
 	if last_txt.length() > 90:
 		last_txt = last_txt.substr(0, 90)
+	var tk: int = int(ticks.get(str(c.id), 0))
+	if tk > 0 and last_txt != "":
+		last_txt = ("✓✓ " if tk == 2 else "✓ ") + last_txt
 	var last := UI.label(last_txt if last_txt != "" else "ابدأ المحادثة", 23, UI.MUTED if int(c.unread) == 0 else UI.TEXT)
 	last.clip_text = true
 	last.autowrap_mode = TextServer.AUTOWRAP_OFF

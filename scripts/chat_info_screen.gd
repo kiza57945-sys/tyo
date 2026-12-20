@@ -3,6 +3,7 @@ extends Control
 const KScroll := preload("res://scripts/kscroll.gd")
 
 const Photo := preload("res://scripts/photo.gd")
+const Pins := preload("res://scripts/pins.gd")
 
 signal closed
 signal left
@@ -200,6 +201,9 @@ func _render_actions() -> void:
 			actions_box.add_child(UI.button("إعدادات المجموعة والصلاحيات", _settings, "soft", "settings"))
 	if k == "direct" and Api.is_dev() and str(conv.get("other_id", "")) != "":
 		actions_box.add_child(UI.button("أدوات المطوّر", func(): _dev_sheet(str(conv.other_id), str(conv.title), bool(conv.get("verified", false)), false), "soft", "shield-check"))
+	actions_box.add_child(UI.button("تثبيت / إلغاء تثبيت في أعلى القائمة", func(): UI.toast("تم تثبيت المحادثة" if Pins.toggle(str(conv.id)) else "أُلغي التثبيت"), "soft", "pin"))
+	if k == "direct" or _can_manage():
+		actions_box.add_child(UI.button("رسائل ذاتية الاختفاء", _ttl_menu, "soft", "trash-2"))
 	if k == "direct" and str(conv.get("other_id", "")) != "" and not bool(conv.get("is_bot", false)):
 		actions_box.add_child(_danger("حظر / إلغاء حظر المستخدم", "ban", _toggle_block))
 	if k == "direct" and str(conv.get("other_id", "")) != "" and not bool(conv.get("is_bot", false)) and str(conv.get("role", "")) != "developer":
@@ -337,6 +341,19 @@ func _dev_do(ok: bool) -> void:
 		_load_members()
 
 # ---------------------------------------------------------------- إجراءات
+
+func _ttl_menu() -> void:
+	var cid := str(conv.id)
+	UI.sheet("اختفاء الرسائل الجديدة تلقائياً", [
+		{"text": "إيقاف", "icon": "x", "cb": func(): _set_ttl(cid, 0)},
+		{"text": "بعد 24 ساعة", "icon": "trash-2", "cb": func(): _set_ttl(cid, 86400)},
+		{"text": "بعد 7 أيام", "icon": "trash-2", "cb": func(): _set_ttl(cid, 604800)}])
+
+func _set_ttl(cid: String, secs: int) -> void:
+	if await Api.set_ttl(cid, secs):
+		UI.toast("تم الإيقاف" if secs == 0 else "ستختفي الرسائل الجديدة تلقائياً")
+	else:
+		UI.toast("تعذر تنفيذ الإعداد")
 
 func _toggle_block() -> void:
 	var st: Dictionary = await Api.chat_status(str(conv.id))

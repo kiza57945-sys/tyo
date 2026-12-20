@@ -428,7 +428,7 @@ func dev_set_banned(uid: String, val: bool) -> bool:
 
 ## الرسائل الأحدث من after_id. عند 0 تُجلب آخر 60 رسالة.
 func fetch_messages(conv: String, after_id: int) -> Array:
-	var sel := "id,body,kind,media_path,buttons,reply_to,edited_at,created_at,sender_id,profiles(username,display_name,avatar_url,is_bot,verified,role)"
+	var sel := "id,body,kind,media_path,buttons,reply_to,edited_at,expires_at,created_at,sender_id,profiles(username,display_name,avatar_url,is_bot,verified,role)"
 	var path := "/rest/v1/messages?conversation_id=eq.%s&select=%s" % [conv, sel]
 	if after_id == 0:
 		path += "&order=id.desc&limit=60"
@@ -488,6 +488,50 @@ func poll_results(mids: Array) -> Dictionary:
 
 func mark_read_all(conv: String) -> void:
 	await rpc_ok("mark_read_all", {"conv": conv})
+
+# ---------------------------------------------------------------- الحالات والمؤقّت
+
+func list_ticks() -> Dictionary:
+	var d = await rpc_data("list_ticks", {})
+	return d if typeof(d) == TYPE_DICTIONARY else {}
+
+func set_ttl(conv: String, secs: int) -> bool:
+	return await rpc_ok("set_ttl", {"conv": conv, "secs": secs})
+
+func status_feed() -> Array:
+	var d = await rpc_data("status_feed", {})
+	return d if typeof(d) == TYPE_ARRAY else []
+
+func post_status(kind: String, text: String, bg: String, font: String, media: String, audio: String, audio_name: String) -> int:
+	var d = await rpc_data("post_status", {"k": kind, "txt": text, "bgc": bg, "fnt": font,
+		"mpath": media if media != "" else null, "apath": audio if audio != "" else null, "aname": audio_name if audio_name != "" else null})
+	return int(d) if d != null else 0
+
+func view_status(sid: int) -> void:
+	await rpc_ok("view_status", {"sid": sid})
+
+func status_viewers(sid: int) -> Array:
+	var d = await rpc_data("status_viewers", {"sid": sid})
+	return d if typeof(d) == TYPE_ARRAY else []
+
+func delete_status(sid: int) -> bool:
+	return await rpc_ok("delete_status", {"sid": sid})
+
+## يرفع ملف حالة (صورة أو صوت) إلى مجلدك الخاص. يرجع المسار أو ""
+func upload_status_file(bytes: PackedByteArray, ext: String, ctype: String) -> String:
+	var path := "%s/%d.%s" % [me.get("id", ""), int(Time.get_unix_time_from_system() * 1000), ext]
+	var res: Dictionary = await _upload("/storage/v1/object/status-media/" + path, bytes, false, ctype)
+	return path if res.ok else ""
+
+func status_image(path: String) -> Texture2D:
+	return await fetch_image("%s/storage/v1/object/authenticated/status-media/%s" % [URL, path], true)
+
+func status_file_url(path: String) -> String:
+	var r: Dictionary = await call_api(HTTPClient.METHOD_POST, "/storage/v1/object/sign/status-media/" + path, {"expiresIn": 600})
+	if r.ok and typeof(r.data) == TYPE_DICTIONARY and r.data.has("signedURL"):
+		var u := str(r.data.signedURL)
+		return URL + ("/storage/v1" if not u.begins_with("/storage") else "") + u
+	return ""
 
 func ask_zeno(message_id: int) -> void:
 	await call_api(HTTPClient.METHOD_POST, "/functions/v1/zeno", {"message_id": message_id})
@@ -686,7 +730,7 @@ func dev_publish_release(code: int, vname: String, notes: String, link: String, 
 
 ## رسائل أقدم من معرّف معيّن (تصاعدياً)
 func fetch_older(conv: String, before_id: int) -> Array:
-	var sel := "id,body,kind,media_path,buttons,reply_to,edited_at,created_at,sender_id,profiles(username,display_name,avatar_url,is_bot,verified,role)"
+	var sel := "id,body,kind,media_path,buttons,reply_to,edited_at,expires_at,created_at,sender_id,profiles(username,display_name,avatar_url,is_bot,verified,role)"
 	var path := "/rest/v1/messages?conversation_id=eq.%s&id=lt.%d&select=%s&order=id.desc&limit=40" % [conv, before_id, sel]
 	var r: Dictionary = await call_api(HTTPClient.METHOD_GET, path)
 	if not r.ok or typeof(r.data) != TYPE_ARRAY:

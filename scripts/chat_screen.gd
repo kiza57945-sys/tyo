@@ -449,6 +449,7 @@ func _poll() -> void:
 		_refresh_reactions()
 		_refresh_polls()
 	_refresh_peer()
+	_sweep_expired()
 	if not is_inside_tree():
 		return
 	if is_instance_valid(loader):
@@ -877,6 +878,16 @@ func _translate(txt: String) -> void:
 		UI.toast("تعذّرت الترجمة")
 		return
 	UI.sheet("الترجمة", [{"text": t, "icon": "globe", "cb": func(): DisplayServer.clipboard_set(t)}])
+
+## يخفي الرسائل التي انتهت مدتها (الخادم يحذفها فعلياً خلال دقيقة)
+func _sweep_expired() -> void:
+	var now := Time.get_unix_time_from_system()
+	for mid in msg_data.keys():
+		var e = msg_data[mid].get("expires_at", null)
+		if e != null and Time.get_unix_time_from_datetime_string(str(e).substr(0, 19)) < now and nodes.has(mid) and is_instance_valid(nodes[mid]):
+			nodes[mid].queue_free()
+			nodes.erase(mid)
+			msg_data.erase(mid)
 
 func _clear_ctx() -> void:
 	reply_id = 0
