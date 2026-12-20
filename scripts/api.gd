@@ -92,9 +92,6 @@ func login(username: String, password: String) -> String:
 		return "حدث خطأ، حاول مرة أخرى"
 	if not await load_me():
 		return "تعذر تحميل حسابك"
-	if bool(me.get("banned", false)):
-		logout()
-		return "هذا الحساب محظور"
 	return ""
 
 func signup(username: String, password: String, display: String) -> String:
@@ -318,7 +315,7 @@ func join_by_link(text: String) -> Dictionary:
 	if code.length() < 6:
 		return {}
 	var r: Dictionary = await join_by_invite(code)
-	if r.is_empty():
+	if r.is_empty() or r.get("id") == null:
 		return {}
 	for c in await my_conversations():
 		if str(c.id) == str(r.id):
@@ -679,3 +676,55 @@ func upload_sticker(conv: String, png: PackedByteArray) -> String:
 	if res.code == 401 and refresh_token != "" and await refresh():
 		res = await _upload("/storage/v1/object/chat-media/" + path, png, false, "image/png")
 	return path if res.ok else ""
+
+# ---------------------------------------------------------------- مراجعة الحظر، إدارة، مجتمعات
+
+func submit_appeal(msg: String) -> String:
+	var r: Dictionary = await call_api(HTTPClient.METHOD_POST, "/rest/v1/rpc/submit_appeal", {"msg": msg})
+	if r.ok:
+		return ""
+	var m := _err_text(r)
+	if m.contains("final"):
+		return "final"
+	if m.contains("pending"):
+		return "pending"
+	return "error"
+
+func my_appeal() -> String:
+	var d = await rpc_data("my_appeal")
+	return str(d) if d != null else ""
+
+func dev_appeals() -> Array:
+	var d = await rpc_data("dev_appeals")
+	return d if typeof(d) == TYPE_ARRAY else []
+
+func dev_resolve_appeal(id: int, approve: bool) -> bool:
+	return await rpc_ok("dev_resolve_appeal", {"aid": id, "approve": approve})
+
+func set_slow_mode(conv: String, secs: int) -> bool:
+	return await rpc_ok("set_slow_mode", {"conv": conv, "secs": secs})
+
+func mute_member(conv: String, uid: String, minutes: int) -> bool:
+	return await rpc_ok("mute_member", {"conv": conv, "target": uid, "minutes": minutes})
+
+func my_communities() -> Array:
+	var d = await rpc_data("my_communities")
+	return d if typeof(d) == TYPE_ARRAY else []
+
+func create_community(name: String, desc: String) -> bool:
+	return await rpc_ok("create_community", {"cname": name, "cdesc": desc})
+
+func community_add_group(cid: String, conv: String) -> bool:
+	return await rpc_ok("community_add_group", {"cid": cid, "conv": conv})
+
+func community_remove_group(cid: String, conv: String) -> bool:
+	return await rpc_ok("community_remove_group", {"cid": cid, "conv": conv})
+
+func community_join_group(cid: String, conv: String) -> bool:
+	return await rpc_ok("community_join_group", {"cid": cid, "conv": conv})
+
+func leave_community(cid: String) -> bool:
+	return await rpc_ok("leave_community", {"cid": cid})
+
+func delete_community(cid: String) -> bool:
+	return await rpc_ok("delete_community", {"cid": cid})

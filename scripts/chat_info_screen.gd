@@ -123,7 +123,21 @@ func _settings() -> void:
 	UI.sheet("اضغط على أي خيار لتبديله", [
 		{"text": "إرسال الرسائل: " + lab.call(s), "icon": "message-square", "cb": func(): save.call(flip.call(s), e, a)},
 		{"text": "تعديل إعدادات المجموعة: " + lab.call(e), "icon": "pencil", "cb": func(): save.call(s, flip.call(e), a)},
-		{"text": "إضافة أعضاء: " + lab.call(a), "icon": "user-plus", "cb": func(): save.call(s, e, flip.call(a))}])
+		{"text": "إضافة أعضاء: " + lab.call(a), "icon": "user-plus", "cb": func(): save.call(s, e, flip.call(a))},
+		{"text": "الوضع البطيء: " + _slow_label(int(conv.get("slow_seconds", 0))), "icon": "bell", "cb": _cycle_slow}])
+
+func _slow_label(s: int) -> String:
+	return "متوقف" if s == 0 else ("%d ثانية" % s if s < 60 else "%d دقيقة" % (s / 60))
+
+func _cycle_slow() -> void:
+	var opts := [0, 10, 30, 60, 300]
+	var i := opts.find(int(conv.get("slow_seconds", 0)))
+	var nxt: int = opts[(i + 1) % opts.size()]
+	if await Api.set_slow_mode(str(conv.id), nxt):
+		conv["slow_seconds"] = nxt
+		_settings()
+	else:
+		UI.toast("تعذر التغيير")
 
 func _share_invite() -> void:
 	var code: String = await Api.invite_code(str(conv.id))
@@ -288,6 +302,11 @@ func _member_menu(me: Dictionary) -> void:
 	if dev or (my_role == "owner" and t != "owner") or (my_role == "admin" and t == "member"):
 		items.append({"text": "إزالة من %s" % ("القناة" if _kind() == "channel" else "المجموعة"), "icon": "ban", "danger": true,
 			"cb": func(): UI.confirm("إزالة %s؟" % p.display_name, "إزالة", func(): _remove(uid))})
+	if (my_role in ["owner", "admin"] or dev) and _kind() == "group" and t != "owner":
+		for mins in [[30, "كتم 30 دقيقة"], [1440, "كتم يوم"], [0, "إلغاء الكتم"]]:
+			var mm: int = mins[0]
+			items.append({"text": mins[1], "icon": "bell", "cb": func():
+				UI.toast("تم" if await Api.mute_member(str(conv.id), uid, mm) else "تعذر التنفيذ")})
 	if dev:
 		items.append({"text": "أدوات المطوّر", "icon": "shield-check", "cb": func(): _dev_sheet(uid, str(p.display_name), bool(p.get("verified", false)), bool(p.get("banned", false)))})
 	if items.is_empty():

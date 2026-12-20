@@ -5,6 +5,7 @@ signal open_chat(conv)
 signal open_people(mode)
 signal open_profile
 signal open_new_channel
+signal open_communities
 signal tab_changed(t)
 
 const NAV_H := 124
@@ -206,6 +207,7 @@ func _top_menu() -> void:
 		{"text": "محادثة جديدة", "icon": "message-circle", "cb": func(): open_people.emit("direct")},
 		{"text": "مجموعة جديدة", "icon": "users", "cb": func(): open_people.emit("group")},
 		{"text": "قناة جديدة", "icon": "megaphone", "cb": func(): open_new_channel.emit()},
+		{"text": "المجتمعات", "icon": "globe", "cb": func(): open_communities.emit()},
 		{"text": "الانضمام بكود دعوة", "icon": "link", "cb": _join_code},
 		{"text": "الإعدادات", "icon": "settings", "cb": func(): open_profile.emit()}])
 

@@ -10,6 +10,7 @@ var t := 0.0
 var t_slow := 0.0
 var busy := false
 var dev_known := -1
+var appeals_known := -1
 var beep: AudioStreamWAV
 var player: AudioStreamPlayer
 var open_conv_id := ""
@@ -82,6 +83,11 @@ func _check_account() -> void:
 		if dev_known >= 0 and reqs.size() > dev_known:
 			_banner({"title": "طلب حظر جديد", "last": "افتح لوحة المطوّر ← البلاغات", "dev": true})
 			ding()
+		var ap: Array = await Api.dev_appeals()
+		if appeals_known >= 0 and ap.size() > appeals_known:
+			_banner({"title": "طلب مراجعة حظر", "last": "افتح لوحة المطوّر ← طلبات مراجعة الحظر", "dev": true})
+			ding()
+		appeals_known = ap.size()
 		dev_known = reqs.size()
 	busy = false
 

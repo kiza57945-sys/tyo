@@ -9,6 +9,7 @@ var search: LineEdit
 var timer: Timer
 var seq := 0
 var reports_btn: Button
+var appeals_btn: Button
 var users_cache: Array = []
 
 const LABELS := [["users", "المستخدمون"], ["bots", "البوتات"], ["groups", "المجموعات"], ["channels", "القنوات"],
@@ -53,6 +54,9 @@ func _ready() -> void:
 	reports_btn = UI.button("بلاغات تنتظر قرارك", _open_reports, "soft", "ban")
 	v.add_child(reports_btn)
 	_load_reports_count()
+	appeals_btn = UI.button("طلبات مراجعة الحظر", _open_appeals, "soft", "shield")
+	v.add_child(appeals_btn)
+	_load_appeals_count()
 	v.add_child(UI.button("نشر إشعار تحديث", _publish_update, "soft", "arrow-down"))
 	var h := UI.label("الحسابات", 28, UI.TEXT)
 	h.add_theme_font_override("font", UI.font_black)
@@ -312,3 +316,31 @@ func _publish_update() -> void:
 	v.add_child(UI.button("إلغاء", func(): layer.queue_free(), "ghost"))
 	layer.add_child(panel)
 	get_tree().root.add_child(layer)
+
+# ---------------------------------------------------------------- طلبات مراجعة الحظر
+
+func _load_appeals_count() -> void:
+	var a: Array = await Api.dev_appeals()
+	if is_instance_valid(appeals_btn):
+		appeals_btn.text = "طلبات مراجعة الحظر (%d)" % a.size()
+
+func _open_appeals() -> void:
+	var a: Array = await Api.dev_appeals()
+	if a.is_empty():
+		UI.toast("لا توجد طلبات مراجعة الآن")
+		return
+	var items := []
+	for x in a:
+		var aid := int(x.id)
+		var u: Dictionary = x.user
+		items.append({"text": "@%s  ·  %d بلاغات  ·  %s" % [u.username, int(x.reports), str(x.message).substr(0, 60)], "icon": "shield", "cb": func(): _decide_appeal(aid, u, str(x.message))})
+	UI.sheet("طلبات المراجعة", items)
+
+func _decide_appeal(aid: int, u: Dictionary, msg: String) -> void:
+	UI.sheet("@%s: «%s»" % [u.username, msg.substr(0, 80)], [
+		{"text": "قبول: رفع الحظر", "icon": "check", "cb": func():
+			UI.toast("تم رفع الحظر" if await Api.dev_resolve_appeal(aid, true) else "تعذر التنفيذ")
+			_load_appeals_count()},
+		{"text": "رفض نهائي", "icon": "ban", "danger": true, "cb": func():
+			UI.toast("تم الرفض النهائي" if await Api.dev_resolve_appeal(aid, false) else "تعذر التنفيذ")
+			_load_appeals_count()}])

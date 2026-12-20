@@ -203,7 +203,11 @@ func show_screen(node: Control) -> void:
 
 func go_auth() -> void:
 	var s := AuthScreen.new()
-	s.done.connect(go_home)
+	s.done.connect(func():
+		if bool(Api.me.get("banned", false)):
+			go_banned()
+		else:
+			go_home())
 	show_screen(s)
 
 func go_home(tab := -1) -> void:
@@ -216,6 +220,7 @@ func go_home(tab := -1) -> void:
 	s.open_people.connect(go_people)
 	s.open_profile.connect(go_profile)
 	s.open_new_channel.connect(go_new_channel)
+	s.open_communities.connect(go_communities)
 	show_screen(s)
 
 func go_chat(conv: Dictionary) -> void:
@@ -254,6 +259,17 @@ func go_new_channel() -> void:
 	var s := ChannelScreen.new()
 	s.closed.connect(func(): go_home(1))
 	s.chat_ready.connect(go_chat)
+	show_screen(s)
+
+func go_communities() -> void:
+	var s := CommunitiesScreen.new()
+	s.closed.connect(func(): go_home(0))
+	s.open_conv.connect(func(id):
+		for c in await Api.my_conversations():
+			if str(c.id) == str(id):
+				go_chat(c)
+				return
+		UI.toast("تعذر فتح المحادثة"))
 	show_screen(s)
 
 func go_profile() -> void:
