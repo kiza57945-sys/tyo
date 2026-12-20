@@ -50,7 +50,7 @@ static func check(host: Node) -> bool:
 
 static func _fetch(host: Node, url: String) -> PackedByteArray:
 	var http := HTTPRequest.new()
-	http.timeout = 90.0
+	http.timeout = 900.0  # شبكات بطيئة: لا نقطع التنزيل بعد 90 ثانية
 	http.max_redirects = 10
 	http.accept_gzip = false
 	host.add_child(http)
