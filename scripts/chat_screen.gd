@@ -56,8 +56,6 @@ var last_typing_sent := 0.0
 var search_edit: LineEdit
 var col_root: VBoxContainer
 var kb_lift := 0.0
-var loading_old := false
-var no_more_old := false
 var base_win_h := 0
 var kb_works := false
 var focus_t := 0.0
@@ -740,40 +738,6 @@ func _process(d: float) -> void:
 	col_root.offset_bottom = -kb_lift
 	if target > 0.0:
 		_scroll_bottom()
-
-func _load_older() -> void:
-	var first := 0
-	for k in nodes.keys():
-		if int(k) > 0 and (first == 0 or int(k) < first):
-			first = int(k)
-	if first == 0:
-		return
-	loading_old = true
-	var older: Array = await Api.fetch_older(str(conv.id), first)
-	if not is_inside_tree():
-		return
-	if older.is_empty():
-		no_more_old = true
-		loading_old = false
-		return
-	var old_max := scroll.get_v_scroll_bar().max_value
-	var old_pos := scroll.scroll_vertical
-	var idx := 0
-	for m in older:
-		var mid := int(m.id)
-		if nodes.has(mid):
-			continue
-		msg_data[mid] = m
-		var node := _bubble(m)
-		nodes[mid] = node
-		msgs.add_child(node)
-		msgs.move_child(node, idx)
-		idx += 1
-	await get_tree().process_frame
-	await get_tree().process_frame
-	if is_inside_tree():
-		scroll.scroll_vertical = old_pos + int(scroll.get_v_scroll_bar().max_value - old_max)
-	loading_old = false
 
 func _ai_menu() -> void:
 	UI.sheet("مساعد Zeno", [
