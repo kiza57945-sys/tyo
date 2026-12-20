@@ -66,20 +66,31 @@ jobs:
           echo "${{ github.run_number }}" > version.txt
           sed -i "s/^version\/code=.*/version\/code=${{ github.run_number }}/" export_presets.cfg
 
-      - name: Export APK
+      - name: Import project
         run: |
           mkdir -p build
           godot --headless --import || true
           godot --headless --import || true
-          godot --headless --export-debug "Android" build/majlis.apk
-          ls -la build
 
-      - name: Export update pack
+      - name: Export update pack (fast path)
         run: |
           godot --headless --export-pack "Android" build/update.pck
           SHA=$(sha256sum build/update.pck | cut -d' ' -f1)
           echo "{\"code\": ${{ github.run_number }}, \"sha256\": \"$SHA\"}" > build/update.json
           cat build/update.json; ls -la build
+
+      - name: Publish update pack now (before the slow APK build)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view latest >/dev/null 2>&1 || gh release create latest --title "ZenoChat APK" --notes "Debug APK, built automatically." --target "$GITHUB_SHA"
+          gh release upload latest build/update.pck build/update.json --clobber
+
+      - name: Export APK
+        run: |
+          godot --headless --export-debug "Android" build/majlis.apk
+          ls -la build
 
       - uses: actions/upload-artifact@v4
         with:
@@ -91,7 +102,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete latest --yes --cleanup-tag || true
           (cd build && zip -9 ZenoChat.zip majlis.apk)
           cp build/majlis.apk build/ZenoChat.apk
-          gh release create latest build/ZenoChat.apk build/ZenoChat.zip build/update.pck build/update.json --title "ZenoChat APK" --notes "Debug APK, built automatically." --target "$GITHUB_SHA"
+          gh release upload latest build/ZenoChat.apk build/ZenoChat.zip --clobber

@@ -37,6 +37,13 @@ func _ready() -> void:
 		await get_tree().create_timer(left / 1000.0).timeout
 	booting = false
 	Updater.mark_boot_ok()
+	var ut := Timer.new()
+	ut.wait_time = 120.0
+	ut.timeout.connect(func():
+		if Api.access != "":
+			_pull_update())
+	add_child(ut)
+	ut.start()
 	_announce_update.call_deferred()
 	var hb := Timer.new()
 	hb.wait_time = 45.0
@@ -56,10 +63,16 @@ func _ready() -> void:
 		go_auth()
 
 var _last_pull := 0.0
+var _pulling := false
 
 func _pull_update() -> void:
+	if _pulling:
+		return
+	_pulling = true
 	_last_pull = Time.get_unix_time_from_system()
-	if await Updater.check(self):
+	var got := await Updater.check(self)
+	_pulling = false
+	if got:
 		UI.confirm("تم تنزيل تحديث جديد ✨ أعد تشغيل التطبيق لتطبيقه الآن.", "إعادة التشغيل", func(): get_tree().quit(), false)
 
 func _announce_update() -> void:
@@ -197,7 +210,7 @@ func _check_deep_link() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_RESUMED:
 		_check_deep_link()
-		if Api.access != "" and Time.get_unix_time_from_system() - _last_pull > 300.0:
+		if Api.access != "" and Time.get_unix_time_from_system() - _last_pull > 45.0:
 			_pull_update()
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST and screen != null:
 		if screen.has_method("back"):
