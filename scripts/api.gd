@@ -805,3 +805,35 @@ func delete_community(cid: String) -> bool:
 func dev_audit_log(lim := 100) -> Array:
 	var d = await rpc_data("dev_audit_log", {"lim": lim})
 	return d if typeof(d) == TYPE_ARRAY else []
+
+# ---------------------------------------------------------------- البريد واستعادة كلمة المرور
+
+## يرجع {"ok":true,...} أو {"error":"code"}
+func account_call(body: Dictionary, with_token := false) -> Dictionary:
+	var r: Dictionary
+	if with_token:
+		r = await call_api(HTTPClient.METHOD_POST, "/functions/v1/account", body)
+	else:
+		r = await _raw(HTTPClient.METHOD_POST, "/functions/v1/account", body, [], false)
+	if r.code == 0:
+		return {"error": "offline"}
+	if typeof(r.data) == TYPE_DICTIONARY:
+		return r.data
+	return {"error": "failed"}
+
+func my_email() -> Dictionary:
+	var d = await rpc_data("my_email")
+	return d if typeof(d) == TYPE_DICTIONARY else {}
+
+static func account_error(e: String) -> String:
+	match e:
+		"offline": return "تعذر الاتصال بالإنترنت"
+		"bad_email": return "البريد غير صحيح"
+		"email_taken": return "هذا البريد مستخدم في حساب آخر"
+		"bad_code": return "الرمز غير صحيح أو منتهي"
+		"no_email": return "لا يوجد بريد موثّق لهذا الحساب"
+		"rate": return "طلبات كثيرة، حاول بعد ساعة"
+		"unconfigured": return "خدمة البريد غير مفعّلة بعد"
+		"send_failed": return "تعذر إرسال البريد"
+		"bad_password": return "كلمة المرور: 6 أحرف على الأقل"
+		_: return "حدث خطأ، حاول مرة أخرى"

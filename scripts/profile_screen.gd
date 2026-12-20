@@ -111,6 +111,7 @@ func _ready() -> void:
 		inner.add_child(d)
 	if not bool(Api.me.get("is_bot", false)):
 		inner.add_child(UI.button("بوتاتي", func(): open_bots.emit(), "soft", "bot"))
+	inner.add_child(UI.button("البريد الإلكتروني واستعادة الحساب", func(): AccountFlow.link_email(self), "soft", "link"))
 	inner.add_child(UI.button("المظهر والإشعارات", _look_menu, "soft", "settings"))
 	inner.add_child(UI.button("تسجيل الخروج", _logout, "soft", "log-out"))
 

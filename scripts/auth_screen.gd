@@ -4,6 +4,7 @@ extends Control
 signal done
 
 var signup_mode := false
+var forgot_btn: Button
 var busy := false
 var welcome: Control
 var form: Control
@@ -101,6 +102,8 @@ func _ready() -> void:
 	submit.custom_minimum_size.y = 96
 	_pill(submit, true)
 	form.add_child(submit)
+	forgot_btn = UI.button("نسيت كلمة المرور؟", func(): AccountFlow.recover(self), "soft")
+	form.add_child(forgot_btn)
 
 func _wordmark() -> Control:
 	var c := CenterContainer.new()
@@ -143,6 +146,8 @@ func _open_form(signup: bool) -> void:
 	welcome.visible = false
 	form.visible = true
 	name_edit.visible = signup
+	if forgot_btn != null:
+		forgot_btn.visible = not signup
 	error_label.text = ""
 	form_title.text = "إنشاء حساب جديد" if signup else "تسجيل الدخول"
 	submit.text = "أنشئ حسابي" if signup else "دخول"
