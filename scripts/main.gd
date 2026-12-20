@@ -288,8 +288,17 @@ func go_communities() -> void:
 	show_screen(s)
 
 func go_profile() -> void:
+	var s := SettingsScreen.new()
+	s.closed.connect(func(): go_home(0))
+	s.logged_out.connect(go_auth)
+	s.open_profile.connect(go_profile_edit)
+	s.open_bots.connect(go_bots)
+	s.open_dev.connect(go_dev)
+	show_screen(s)
+
+func go_profile_edit() -> void:
 	var s := ProfileScreen.new()
-	s.closed.connect(go_home)
+	s.closed.connect(go_profile)
 	s.logged_out.connect(go_auth)
 	s.open_bots.connect(go_bots)
 	s.open_dev.connect(go_dev)

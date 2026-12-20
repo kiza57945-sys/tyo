@@ -30,7 +30,8 @@ common/default_scroll_deadzone=18
 rendering/text_driver="text_server_adv"
 
 [rendering]
-renderer/rendering_method="mobile"
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
 
 [audio]

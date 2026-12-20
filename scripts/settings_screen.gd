@@ -1,0 +1,171 @@
+class_name SettingsScreen
+extends Control
+## الإعدادات بشكل واتساب: قائمة أيقونة + عنوان + وصف، كل بند يفتح قائمة خياراته
+
+signal closed
+signal logged_out
+signal open_profile
+signal open_bots
+signal open_dev
+
+const Photo := preload("res://scripts/photo.gd")
+var bg_photo: Node
+var filter_edit: LineEdit
+var rows: Array = []
+
+func _ready() -> void:
+	var col := VBoxContainer.new()
+	col.set_anchors_preset(Control.PRESET_FULL_RECT)
+	col.add_theme_constant_override("separation", 0)
+	add_child(col)
+	var head_bg := UI.header_bar()
+	col.add_child(head_bg)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 12)
+	head_bg.add_child(head)
+	head.add_child(UI.icon_button("arrow-left", func(): closed.emit()))
+	var t := UI.label("الإعدادات", 32, UI.TEXT)
+	t.add_theme_font_override("font", UI.font_black)
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(t)
+	head.add_child(UI.icon_button("search", func():
+		filter_edit.visible = not filter_edit.visible
+		if filter_edit.visible:
+			filter_edit.grab_focus()))
+	filter_edit = UI.field("ابحث في الإعدادات")
+	filter_edit.visible = false
+	filter_edit.text_changed.connect(_filter)
+	col.add_child(filter_edit)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	col.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 0)
+	scroll.add_child(list)
+
+	var name := str(Api.me.get("display_name", ""))
+	_row(list, "user", name if name != "" else "الملف الشخصي", "الاسم، النبذة، الصورة", func(): open_profile.emit())
+	_row(list, "key", "الحساب", "البريد، رمز الاسترداد، تسجيل الخروج", _account)
+	_row(list, "message-square", "الدردشات", "خلفية المحادثات", _chats)
+	_row(list, "palette", "الشكل", "الثيم والألوان", _theme_menu)
+	_row(list, "bell", "الإشعارات", "الصوت والاهتزاز", _notif)
+	_row(list, "settings", "التخزين والبيانات", "مسح الذاكرة المؤقتة", _storage)
+	_row(list, "globe", "لغة التطبيق", "العربية", func(): UI.toast("العربية هي اللغة المتاحة حالياً"))
+	if not bool(Api.me.get("is_bot", false)):
+		_row(list, "bot", "بوتاتي", "إنشاء وإدارة البوتات", func(): open_bots.emit())
+	if Api.is_dev():
+		_row(list, "shield-check", "لوحة المطوّر", "الحسابات والبلاغات والتحديثات", func(): open_dev.emit())
+	_row(list, "info", "المساعدة والتحديث", "الإصدار %d · التحقق من التحديث" % Api.app_code(), _help)
+
+func _row(list: VBoxContainer, icon_name: String, title: String, sub: String, cb: Callable) -> void:
+	var b := Button.new()
+	b.flat = true
+	b.custom_minimum_size.y = 120
+	b.focus_mode = Control.FOCUS_NONE
+	for st in ["normal", "hover", "pressed", "focus"]:
+		b.add_theme_stylebox_override(st, UI.box(Color(0, 0, 0, 0) if st != "pressed" else UI.CARD, 0))
+	var m := MarginContainer.new()
+	m.set_anchors_preset(Control.PRESET_FULL_RECT)
+	m.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	m.add_theme_constant_override("margin_left", 28)
+	m.add_theme_constant_override("margin_right", 28)
+	b.add_child(m)
+	var h := HBoxContainer.new()
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_theme_constant_override("separation", 26)
+	m.add_child(h)
+	var v := VBoxContainer.new()
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", 2)
+	var tl := UI.label(title, 27, UI.TEXT)
+	tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sl := UI.label(sub, 21, UI.MUTED)
+	sl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	sl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(tl)
+	v.add_child(sl)
+	h.add_child(v)
+	var ic := TextureRect.new()
+	ic.texture = UI.icon(icon_name)
+	ic.custom_minimum_size = Vector2(44, 44)
+	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ic.modulate = UI.MUTED
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(ic)
+	b.pressed.connect(cb)
+	list.add_child(b)
+	rows.append({"node": b, "text": (title + " " + sub).to_lower()})
+
+func _filter(q: String) -> void:
+	var needle := q.strip_edges().to_lower()
+	for r in rows:
+		r.node.visible = needle == "" or str(r.text).contains(needle)
+
+func _account() -> void:
+	UI.sheet("الحساب", [
+		{"text": "البريد الإلكتروني", "icon": "link", "cb": func(): AccountFlow.link_email(self)},
+		{"text": "رمز استرداد الحساب", "icon": "shield-check", "cb": func(): AccountFlow.make_code(self)},
+		{"text": "تسجيل الخروج", "icon": "log-out", "danger": true, "cb": func():
+			Api.logout()
+			logged_out.emit()}])
+
+func _chats() -> void:
+	UI.sheet("الدردشات", [
+		{"text": "خلفية من المعرض", "icon": "image", "cb": _pick_bg},
+		{"text": "إزالة الخلفية المخصصة", "icon": "trash-2", "cb": func():
+			get_tree().current_scene.clear_bg()
+			UI.toast("تمت إزالة الخلفية")}])
+
+func _pick_bg() -> void:
+	if bg_photo == null:
+		bg_photo = Photo.new()
+		bg_photo.mode = "media"
+		add_child(bg_photo)
+		bg_photo.picked.connect(func(_jpg: PackedByteArray, img: Image):
+			get_tree().current_scene.set_bg_image(img)
+			UI.toast("تم تغيير الخلفية"))
+	bg_photo.pick()
+
+func _theme_menu() -> void:
+	var items := []
+	var cur := str(UI.pref("theme", "ocean"))
+	for k in UI.THEME_NAMES.keys():
+		var key: String = k
+		items.append({"text": UI.THEME_NAMES[k] + ("  ✓" if key == cur else ""), "icon": "palette", "cb": func():
+			UI.apply_theme(key)
+			get_tree().reload_current_scene()})
+	UI.sheet("اختر الثيم", items)
+
+func _notif() -> void:
+	var snd := bool(UI.pref("sound", true))
+	var vib := bool(UI.pref("vibrate", true))
+	UI.sheet("الإشعارات", [
+		{"text": "صوت الإشعارات: " + ("مفعّل" if snd else "معطّل"), "icon": "bell", "cb": func():
+			UI.set_pref("sound", not snd)
+			_notif()},
+		{"text": "الاهتزاز: " + ("مفعّل" if vib else "معطّل"), "icon": "bell", "cb": func():
+			UI.set_pref("vibrate", not vib)
+			_notif()}])
+
+func _storage() -> void:
+	UI.sheet("التخزين والبيانات", [
+		{"text": "مسح الذاكرة المؤقتة للمحادثات", "icon": "trash-2", "cb": func():
+			DirAccess.remove_absolute(ProjectSettings.globalize_path("user://convs.json"))
+			UI.toast("تم مسح الذاكرة المؤقتة")}])
+
+func _help() -> void:
+	UI.sheet("ZenoChat · الإصدار %d" % Api.app_code(), [
+		{"text": "التحقق من وجود تحديث الآن", "icon": "refresh-cw", "cb": func():
+			UI.toast("جارٍ التحقق…")
+			var m := get_tree().current_scene
+			if m.has_method("_pull_update"):
+				await m._pull_update()
+				UI.toast("اكتمل التحقق")}])

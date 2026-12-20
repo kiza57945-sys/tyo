@@ -22,6 +22,9 @@ func _init() -> void:
 			cf.set_value("s", "pending", false)
 			cf.set_value("s", "sha256", "")
 			cf.save(STATE)
+	# أداء: لا يعيد الرسم إلا عند تغيّر الشاشة، ويحدّ الإطارات (يوفر المعالج والبطارية)
+	OS.low_processor_usage_mode = true
+	Engine.max_fps = 60
 	_apply_runtime_settings()
 
 ## إعدادات المحرك القابلة للتغيير وقت التشغيل: تُقرأ من res://runtime_settings.cfg
