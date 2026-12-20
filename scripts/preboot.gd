@@ -30,5 +30,7 @@ func _apply_runtime_settings() -> void:
 	var cf := ConfigFile.new()
 	if cf.load("res://runtime_settings.cfg") != OK:
 		return
+	if not cf.has_section("settings"):
+		return
 	for k in cf.get_section_keys("settings"):
 		ProjectSettings.set_setting(k, cf.get_value("settings", k))
