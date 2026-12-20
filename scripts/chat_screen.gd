@@ -436,8 +436,18 @@ func back() -> void:
 
 # ---------------------------------------------------------------- الجلب
 
+var app_bg := false
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED:
+		app_bg = true
+	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		app_bg = false
+		if timer != null:
+			_poll()
+
 func _poll() -> void:
-	if polling:
+	if polling or app_bg:
 		return
 	polling = true
 	if not outbox.is_empty():
@@ -448,7 +458,8 @@ func _poll() -> void:
 	if rx_tick % 4 == 0:
 		_refresh_reactions()
 		_refresh_polls()
-	_refresh_peer()
+	if rx_tick % 2 == 0:
+		_refresh_peer()
 	_sweep_expired()
 	if not is_inside_tree():
 		return
@@ -500,11 +511,6 @@ func _setup_scroll() -> void:
 	scroll.get_v_scroll_bar().value_changed.connect(func(v: float):
 		if v < 260.0:
 			_load_older())
-	scroll.gui_input.connect(func(e: InputEvent):
-		if e is InputEventScreenDrag:
-			inertia = -e.velocity.y * size.y / maxf(1.0, float(DisplayServer.window_get_size().y))
-		elif e is InputEventScreenTouch and e.pressed:
-			inertia = 0.0)
 
 func _load_older() -> void:
 	if loading_old or no_more or oldest_id <= 0 or not initial_done:
@@ -812,11 +818,6 @@ func _send() -> void:
 
 ## يرفع الشاشة فوق لوحة المفاتيح بدل أن تغطي خانة الكتابة
 func _process(d: float) -> void:
-	if absf(inertia) > 25.0 and scroll != null:
-		scroll.scroll_vertical += int(inertia * d)
-		inertia *= pow(0.06, d)
-	else:
-		inertia = 0.0
 	if col_root == null:
 		return
 	var kb := DisplayServer.virtual_keyboard_get_height()

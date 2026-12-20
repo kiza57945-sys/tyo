@@ -320,6 +320,15 @@ func _render_chips() -> void:
 			_render_chips()
 			_render_list()))
 
+func _notification(what: int) -> void:
+	if timer == null:
+		return
+	if what == NOTIFICATION_APPLICATION_PAUSED:
+		timer.stop()
+	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		timer.start()
+		refresh()
+
 func refresh() -> void:
 	if busy or tab != 0:
 		return
