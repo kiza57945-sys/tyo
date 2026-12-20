@@ -57,7 +57,13 @@ func _ready() -> void:
 
 func _scan() -> void:
 	var seen := {}
-	for d in DIRS:
+	var dirs: Array = DIRS.duplicate()
+	for root in ["/storage/emulated/0/DCIM", "/storage/emulated/0/Pictures", "/storage/emulated/0/Download", "/sdcard/DCIM", "/sdcard/Pictures"]:
+		var rd := DirAccess.open(root)
+		if rd != null:
+			for sub_dir in rd.get_directories():
+				dirs.append(root + "/" + sub_dir)
+	for d in dirs:
 		var da := DirAccess.open(d)
 		if da == null:
 			continue
@@ -70,7 +76,9 @@ func _scan() -> void:
 					files.append({"path": p, "time": FileAccess.get_modified_time(p)})
 	files.sort_custom(func(a, b): return a.time > b.time)
 	if files.is_empty():
-		empty_label.text = "لا توجد صور، أو لم يُسمح بالوصول.\nاضغط أيقونة المجلد للاختيار من الملفات"
+		# لا نترك المستخدم أمام شاشة فارغة: ننتقل مباشرة لمنتقي الملفات في النظام
+		open_files.emit()
+		queue_free()
 		return
 	empty_label.queue_free()
 	_more()

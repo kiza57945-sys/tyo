@@ -55,9 +55,12 @@ func _ready() -> void:
 		Api.logout()
 		go_auth()
 
+var _last_pull := 0.0
+
 func _pull_update() -> void:
+	_last_pull = Time.get_unix_time_from_system()
 	if await Updater.check(self):
-		UI.toast("تم تنزيل تحديث جديد، سيُطبّق عند إعادة فتح التطبيق ✨")
+		UI.confirm("تم تنزيل تحديث جديد ✨ أعد تشغيل التطبيق لتطبيقه الآن.", "إعادة التشغيل", func(): get_tree().quit(), false)
 
 func _announce_update() -> void:
 	var code := Api.app_code()
@@ -194,6 +197,8 @@ func _check_deep_link() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_RESUMED:
 		_check_deep_link()
+		if Api.access != "" and Time.get_unix_time_from_system() - _last_pull > 300.0:
+			_pull_update()
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST and screen != null:
 		if screen.has_method("back"):
 			screen.back()

@@ -19,7 +19,11 @@ func _open_gallery() -> bool:
 	var granted := OS.get_granted_permissions()
 	if not ("android.permission.READ_MEDIA_IMAGES" in granted or "android.permission.READ_EXTERNAL_STORAGE" in granted):
 		OS.request_permissions()
-		await get_tree().on_request_permissions_result
+		var t := get_tree().create_timer(20.0)
+		var fin := [false]
+		get_tree().on_request_permissions_result.connect(func(_p, _g): fin[0] = true, CONNECT_ONE_SHOT)
+		while not fin[0] and t.time_left > 0.0:
+			await get_tree().process_frame
 		granted = OS.get_granted_permissions()
 		if not ("android.permission.READ_MEDIA_IMAGES" in granted or "android.permission.READ_EXTERNAL_STORAGE" in granted):
 			return false
