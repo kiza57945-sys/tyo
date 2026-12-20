@@ -56,6 +56,7 @@ var last_typing_sent := 0.0
 var search_edit: LineEdit
 var col_root: VBoxContainer
 var kb_lift := 0.0
+var poll_boxes := {}
 var base_win_h := 0
 var kb_works := false
 var focus_t := 0.0
@@ -148,7 +149,8 @@ func _ready() -> void:
 
 	loader = UI.loading(scroll, "", 0.0)
 	timer = Timer.new()
-	timer.wait_time = 1.5
+	timer.wait_time = 1.0
+	Api.mark_read_all(str(conv.id))  # يظهر للطرف الآخر فوراً أنك فتحت المحادثة
 	timer.timeout.connect(_poll)
 	add_child(timer)
 	timer.start()
@@ -249,7 +251,8 @@ func _footer() -> Control:
 	foot.add_child(_round_btn("paperclip", func(): UI.sheet("إرفاق", [
 		{"text": "كاميرا", "icon": "camera", "cb": _open_camera},
 		{"text": "صورة", "icon": "image", "cb": func(): photo.pick()},
-		{"text": "ملف (pdf, zip, docx, mp3…)", "icon": "file-text", "cb": _pick_file}])))
+		{"text": "ملف (pdf, zip, docx, mp3…)", "icon": "file-text", "cb": _pick_file},
+		{"text": "استطلاع رأي", "icon": "check-check", "cb": _poll_dialog}])))
 	input = UI.field("اكتب رسالة")
 	input.custom_minimum_size.y = 76
 	input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -427,6 +430,8 @@ func back() -> void:
 	if sticker_panel != null and sticker_panel.visible:
 		sticker_panel.visible = false
 		return
+	if last_id > 0:
+		await Api.mark_read_all(str(conv.id))
 	closed.emit()
 
 # ---------------------------------------------------------------- الجلب
@@ -442,8 +447,8 @@ func _poll() -> void:
 	rx_tick += 1
 	if rx_tick % 4 == 0:
 		_refresh_reactions()
-	if rx_tick % 2 == 0:
-		_refresh_peer()
+		_refresh_polls()
+	_refresh_peer()
 	if not is_inside_tree():
 		return
 	if is_instance_valid(loader):
@@ -454,12 +459,13 @@ func _poll() -> void:
 	if not fresh.is_empty():
 		idle_since = now
 	# سريع بعد الإرسال أو أثناء انتظار Zeno، عادي أثناء النشاط، بطيء عند الخمول
-	timer.wait_time = 0.8 if now < fast_until else (1.5 if now - idle_since < 60.0 else 3.5)
+	timer.wait_time = 0.6 if now < fast_until else (1.0 if now - idle_since < 60.0 else 3.0)
 	if fresh.is_empty():
 		return
 	_save_cache(fresh)
 	show_messages(fresh)
 	_refresh_reactions()
+	_refresh_polls()
 
 func show_messages(fresh: Array, animate := true) -> void:
 	var stick: bool = scroll.scroll_vertical >= scroll.get_v_scroll_bar().max_value - scroll.size.y - 80 or last_id == 0
@@ -567,6 +573,102 @@ func _refresh_reactions() -> void:
 				await Api.react(mm, em)
 				_refresh_reactions())
 			box.add_child(chip)
+
+func _refresh_polls() -> void:
+	var ids: Array = []
+	for k in poll_boxes.keys():
+		if int(k) > 0 and is_instance_valid(poll_boxes[k]):
+			ids.append(int(k))
+	if ids.is_empty():
+		return
+	var pr: Dictionary = await Api.poll_results(ids)
+	if not is_inside_tree():
+		return
+	for mid in ids:
+		var box: VBoxContainer = poll_boxes[mid]
+		var d: Dictionary = pr.get(mid, {})
+		if d.is_empty() or not is_instance_valid(box):
+			continue
+		for c in box.get_children():
+			c.queue_free()
+		var opts: Array = d.get("options", [])
+		var counts: Array = d.get("counts", [])
+		var total := 0
+		for n in counts:
+			total += int(n)
+		var mine = d.get("mine", null)
+		for i in opts.size():
+			var n := int(counts[i]) if i < counts.size() else 0
+			var pct := int(round(100.0 * n / maxf(total, 1)))
+			var b := Button.new()
+			b.focus_mode = Control.FOCUS_NONE
+			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			b.custom_minimum_size.y = 64
+			b.clip_text = true
+			b.text = "%s%s   %d%%  (%d)" % ["✔ " if mine != null and int(mine) == i else "", str(opts[i]), pct, n]
+			b.add_theme_font_size_override("font_size", 22)
+			var sel: bool = mine != null and int(mine) == i
+			b.add_theme_stylebox_override("normal", UI.box(Color(UI.CYAN, 0.45) if sel else Color(1, 1, 1, 0.12), 16))
+			b.add_theme_stylebox_override("pressed", UI.box(Color(UI.CYAN, 0.6), 16))
+			b.add_theme_stylebox_override("hover", UI.box(Color(1, 1, 1, 0.2), 16))
+			var vm: int = mid
+			var vi: int = i
+			b.pressed.connect(func():
+				await Api.vote_poll(vm, vi)
+				_refresh_polls())
+			box.add_child(b)
+		box.add_child(UI.label("%d صوت" % total, 18, UI.MUTED))
+
+func _poll_dialog() -> void:
+	var ov := ColorRect.new()
+	ov.color = Color(0, 0, 0, 0.65)
+	ov.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(ov)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ov.add_child(center)
+	var card := PanelContainer.new()
+	card.custom_minimum_size.x = 640
+	var st := UI.box(UI.PANEL, 28)
+	st.set_content_margin_all(26)
+	card.add_theme_stylebox_override("panel", st)
+	center.add_child(card)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	card.add_child(v)
+	v.add_child(UI.label("استطلاع رأي جديد", 30, UI.TEXT))
+	var q := UI.field("السؤال")
+	v.add_child(q)
+	var fields: Array = []
+	for i in 4:
+		var f := UI.field("الخيار %d%s" % [i + 1, "" if i >= 2 else " (مطلوب)"])
+		v.add_child(f)
+		fields.append(f)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	v.add_child(row)
+	var do_cancel := func(): ov.queue_free()
+	var cancel := UI.button("إلغاء", do_cancel, "soft")
+	cancel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(cancel)
+	var do_send := func():
+		var opts: Array = []
+		for f in fields:
+			if str(f.text).strip_edges() != "":
+				opts.append(str(f.text).strip_edges())
+		if q.text.strip_edges() == "" or opts.size() < 2:
+			UI.toast("اكتب السؤال وخيارين على الأقل")
+			return
+		var id: int = await Api.create_poll(str(conv.id), q.text.strip_edges(), opts)
+		if id > 0:
+			ov.queue_free()
+			fast_until = Time.get_unix_time_from_system() + 10.0
+			_poll()
+		else:
+			UI.toast("تعذر إنشاء الاستطلاع")
+	var ok := UI.button("إرسال", do_send, "gold")
+	ok.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(ok)
 
 func _react_picker(mid: int) -> void:
 	var layer := Control.new()
@@ -788,6 +890,7 @@ func _preview(m: Dictionary) -> String:
 		"sticker": return "🙂 ملصق"
 		"audio": return "🎤 رسالة صوتية"
 		"file": return "📎 " + str(m.get("body", ""))
+		"poll": return "📊 " + str(m.get("body", ""))
 	return str(m.get("body", "")).replace("\n", " ")
 
 func _set_ctx(text: String) -> void:
@@ -1183,6 +1286,12 @@ func _bubble_content(m: Dictionary, mine: bool, grouped: bool, prof, kind: Strin
 		var want := UI.font.get_string_size(body_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x + 26.0
 		body.custom_minimum_size.x = clampf(want, 40.0, 470.0 if kind == "text" else 440.0)
 		inner.add_child(body)
+	if kind == "poll":
+		var pb := VBoxContainer.new()
+		pb.add_theme_constant_override("separation", 6)
+		pb.custom_minimum_size.x = 440
+		inner.add_child(pb)
+		poll_boxes[int(m.get("id", -1))] = pb
 	var tbase := UI.local_hm(str(m.get("created_at", "")))
 	if m.get("edited_at") != null:
 		tbase += "  · معدّلة"

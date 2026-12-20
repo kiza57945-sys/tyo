@@ -470,6 +470,25 @@ func zeno_tool(action: String, conv := "", text := "", to := "ar") -> String:
 		return str(r.data.text)
 	return ""
 
+func create_poll(conv: String, question: String, opts: Array) -> int:
+	var d = await rpc_data("create_poll", {"conv": conv, "question": question, "opts": opts})
+	return int(d) if d != null else 0
+
+func vote_poll(mid: int, idx: int) -> bool:
+	return await rpc_ok("vote_poll", {"mid": mid, "idx": idx})
+
+## نتائج الاستطلاعات: {معرّف الرسالة: {options, counts, mine}}
+func poll_results(mids: Array) -> Dictionary:
+	var d = await rpc_data("poll_results", {"mids": mids})
+	var out := {}
+	if typeof(d) == TYPE_DICTIONARY:
+		for k in d.keys():
+			out[int(k)] = d[k]
+	return out
+
+func mark_read_all(conv: String) -> void:
+	await rpc_ok("mark_read_all", {"conv": conv})
+
 func ask_zeno(message_id: int) -> void:
 	await call_api(HTTPClient.METHOD_POST, "/functions/v1/zeno", {"message_id": message_id})
 
