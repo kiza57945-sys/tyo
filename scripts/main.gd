@@ -328,6 +328,12 @@ func go_profile() -> void:
 	s.open_profile.connect(go_profile_edit)
 	s.open_bots.connect(go_bots)
 	s.open_dev.connect(go_dev)
+	s.open_legal.connect(go_legal)
+	show_screen(s)
+
+func go_legal() -> void:
+	var s := LegalScreen.new()
+	s.closed.connect(go_profile)
 	show_screen(s)
 
 func go_profile_edit() -> void:

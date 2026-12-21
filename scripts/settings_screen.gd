@@ -7,6 +7,7 @@ signal logged_out
 signal open_profile
 signal open_bots
 signal open_dev
+signal open_legal
 
 const Photo := preload("res://scripts/photo.gd")
 var bg_photo: Node
@@ -58,6 +59,7 @@ func _ready() -> void:
 		_row(list, "bot", "بوتاتي", "إنشاء وإدارة البوتات", func(): open_bots.emit())
 	if Api.is_dev():
 		_row(list, "shield-check", "لوحة المطوّر", "الحسابات والبلاغات والتحديثات", func(): open_dev.emit())
+	_row(list, "file-text", "الحقوق والخصوصية", "الشروط، الملكية الفكرية، الإبلاغ", func(): open_legal.emit())
 	_row(list, "info", "المساعدة والتحديث", "الإصدار %d · التحقق من التحديث" % Api.app_code(), _help)
 
 func _row(list: VBoxContainer, icon_name: String, title: String, sub: String, cb: Callable) -> void:
