@@ -208,6 +208,10 @@ func _check_deep_link() -> void:
 	go_chat(c)
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		BgNotify.set_foreground(false)
+	if what == NOTIFICATION_APPLICATION_RESUMED or what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		BgNotify.set_foreground(true)
 	if what == NOTIFICATION_APPLICATION_RESUMED:
 		_check_deep_link()
 		if Api.access != "" and Time.get_unix_time_from_system() - _last_pull > 45.0:
@@ -239,6 +243,7 @@ func go_auth() -> void:
 	show_screen(s)
 
 func go_home(tab := -1) -> void:
+	BgNotify.sync()
 	if tab >= 0:
 		home_tab = tab
 	var s := HomeScreen.new()

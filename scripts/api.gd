@@ -75,6 +75,7 @@ func refresh() -> bool:
 	return false
 
 func logout() -> void:
+	BgNotify.stop()
 	DirAccess.remove_absolute("user://convs.json")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(ME_CACHE))
 	access = ""
@@ -897,3 +898,6 @@ func dev_recovery_requests() -> Array:
 
 func dev_reject_recovery(rid: int) -> bool:
 	return await rpc_ok("dev_reject_recovery", {"rid": rid})
+
+func register_push(tok: String) -> bool:
+	return await rpc_ok("register_push", {"tok": tok})

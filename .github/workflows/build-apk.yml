@@ -58,6 +58,16 @@ jobs:
           assert "<intent-filter>" in m
           m = m.replace("<intent-filter>", flt + "<intent-filter>", 1)
           open(f, "w", encoding="utf-8").write(m)
+          # خدمة الإشعارات في الخلفية: الصلاحيات والخدمة والمستقبل + أكواد Java
+          m = open(f, encoding="utf-8").read()
+          perms = "".join('<uses-permission android:name="android.permission.%s"/>' % p for p in ["FOREGROUND_SERVICE", "FOREGROUND_SERVICE_SPECIAL_USE", "POST_NOTIFICATIONS", "RECEIVE_BOOT_COMPLETED", "WAKE_LOCK", "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", "USE_FULL_SCREEN_INTENT"])
+          comps = '<service android:name="com.zenochat.app.ZenoService" android:exported="false" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="messaging"/></service><receiver android:name="com.zenochat.app.BootReceiver" android:exported="true"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter></receiver>'
+          assert "<application" in m and "</application>" in m
+          m = m.replace("<application", perms + "<application", 1).replace("</application>", comps + "</application>", 1)
+          open(f, "w", encoding="utf-8").write(m)
+          import shutil, os
+          shutil.copytree("android_extra/java", os.path.join(os.path.dirname(f), "java"), dirs_exist_ok=True)
+          print("service patched into", f)
           PY
           cp ci/zenochat-debug.keystore debug.keystore  # توقيع ثابت: يسمح بالتحديث فوق النسخة المثبتة
 

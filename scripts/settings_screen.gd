@@ -147,13 +147,25 @@ func _theme_menu() -> void:
 func _notif() -> void:
 	var snd := bool(UI.pref("sound", true))
 	var vib := bool(UI.pref("vibrate", true))
-	UI.sheet("الإشعارات", [
+	var items := [
 		{"text": "صوت الإشعارات: " + ("مفعّل" if snd else "معطّل"), "icon": "bell", "cb": func():
 			UI.set_pref("sound", not snd)
+			BgNotify.sync()
 			_notif()},
 		{"text": "الاهتزاز: " + ("مفعّل" if vib else "معطّل"), "icon": "bell", "cb": func():
 			UI.set_pref("vibrate", not vib)
-			_notif()}])
+			BgNotify.sync()
+			_notif()}]
+	if BgNotify.available():
+		var on := BgNotify.enabled()
+		items.append({"text": "إشعارات والتطبيق مغلق: " + ("مفعّلة" if on else "معطّلة"), "icon": "bell", "cb": func():
+			await BgNotify.set_enabled(not on)
+			_notif()})
+		items.append({"text": "استثناء التطبيق من توفير البطارية" + ("  ✓" if BgNotify.battery_ok() else ""), "icon": "settings", "cb": func():
+			BgNotify.ask_battery()})
+		items.append({"text": "التشغيل التلقائي (شاومي وغيرها)", "icon": "settings", "cb": func():
+			BgNotify.open_autostart()})
+	UI.sheet("الإشعارات", items)
 
 func _storage() -> void:
 	UI.sheet("التخزين والبيانات", [
