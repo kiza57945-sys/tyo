@@ -199,7 +199,7 @@ func _check_deep_link() -> void:
 	if booting or Api.me.is_empty():
 		return
 	var url := _read_intent_url()
-	if not url.begins_with("zenochat://join/"):
+	if not (url.begins_with("zenochat://join/") or url.contains("/j.html?c=")):
 		return
 	var c: Dictionary = await Api.join_by_link(url)
 	if c.is_empty():
