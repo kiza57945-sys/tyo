@@ -11,7 +11,10 @@ const MEDIA_SIDE := 1280
 var mode := "avatar"
 
 func pick() -> void:
-	if OS.get_name() == "Android" and await _open_gallery():
+	# الأجهزة الضعيفة (ذاكرة أقل من 4GB): منتقي النظام مباشرة، فالمعرض المخصص يحمّل مصغّرات كثيرة وقد يُغلق التطبيق
+	var mem_mb := int(OS.get_memory_info().get("physical", 0)) / 1048576
+	var weak := mem_mb > 0 and mem_mb < 4096
+	if OS.get_name() == "Android" and not weak and await _open_gallery():
 		return
 	_pick_dialog()
 
