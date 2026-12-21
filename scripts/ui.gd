@@ -478,6 +478,8 @@ class Avatar extends Control:
 		special = null
 		if str(p.get("username", "")) == "zeno_ai":
 			special = UI.icon("sparkles")
+		elif str(p.get("username", "")) == "zune_ai":
+			special = UI.icon("eye")
 		is_bot = bool(p.get("is_bot", false)) if p.get("is_bot", false) != null else false
 		if special != null:
 			is_bot = false

@@ -172,7 +172,7 @@ Deno.serve(async (req) => {
       const { data: hist } = await admin.from("messages").select("sender_id,body").eq("conversation_id", msg.conversation_id)
         .eq("kind", "text").lt("id", msg.id).order("id", { ascending: false }).limit(10);
       const turns = (hist ?? []).reverse().map((h) => ({ role: h.sender_id === zune.id ? "assistant" : "user", content: h.body }));
-      turns.push({ role: "user", content: msg.body });
+      turns.push({ role: "user", content: String(msg.body).slice(0, 1500) });
       let answer = "";
       try { answer = await chatMain(PERSONA, turns); }
       catch {

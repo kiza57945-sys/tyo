@@ -431,6 +431,19 @@ func zeno_conversation() -> Dictionary:
 		"username": ZENO_USERNAME, "avatar_url": null, "is_bot": true, "verified": true, "role": "user",
 		"other_id": zid, "my_role": "member", "members": 2}
 
+## محادثتي المباشرة مع ZUne AI (بوت أساسي يعمل على الخادم). يرجع {} عند الفشل
+func zune_conversation() -> Dictionary:
+	var r: Dictionary = await call_api(HTTPClient.METHOD_POST, "/rest/v1/rpc/find_user", {"uname": "zune_ai"})
+	if not r.ok or typeof(r.data) != TYPE_DICTIONARY or not r.data.has("id"):
+		return {}
+	var zid := str(r.data.id)
+	var cid := await start_direct(zid)
+	if cid == "":
+		return {}
+	return {"id": cid, "kind": "direct", "is_group": false, "title": "ZUne AI", "display_name": "ZUne AI",
+		"username": "zune_ai", "avatar_url": null, "is_bot": true, "verified": true, "role": "user",
+		"other_id": zid, "my_role": "member", "members": 2}
+
 ## محادثتي مع BotFather (صانع البوتات)
 func botfather_conversation() -> Dictionary:
 	await call_api(HTTPClient.METHOD_POST, "/functions/v1/botfather", {"action": "setup"})
