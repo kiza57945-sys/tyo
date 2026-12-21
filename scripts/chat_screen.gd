@@ -80,6 +80,23 @@ func _save_cache(fresh: Array) -> void:
 	if w != null:
 		w.store_string(JSON.stringify(old))
 
+func _cache_remove(mid: int) -> void:
+	var f := FileAccess.open(_cache_path(), FileAccess.READ)
+	if f == null:
+		return
+	var d = JSON.parse_string(f.get_as_text())
+	f.close()
+	if typeof(d) != TYPE_ARRAY:
+		return
+	var keep: Array = []
+	for m in d:
+		if typeof(m) == TYPE_DICTIONARY and int(m.get("id", -1)) == mid:
+			continue
+		keep.append(m)
+	var w := FileAccess.open(_cache_path(), FileAccess.WRITE)
+	if w != null:
+		w.store_string(JSON.stringify(keep))
+
 func _load_cache() -> void:
 	var f := FileAccess.open(_cache_path(), FileAccess.READ)
 	if f == null:
@@ -1503,5 +1520,6 @@ func _delete(mid: int) -> void:
 		if nodes.has(mid) and is_instance_valid(nodes[mid]):
 			nodes[mid].queue_free()
 		nodes.erase(mid)
+		_cache_remove(mid)
 	else:
 		UI.toast("تعذر حذف الرسالة")
