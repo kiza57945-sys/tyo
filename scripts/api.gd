@@ -96,10 +96,17 @@ func login(username: String, password: String) -> String:
 		return "تعذر تحميل حسابك"
 	return ""
 
-func signup(username: String, password: String, display: String) -> String:
+## خطوتا التحقق من البريد قبل إنشاء الحساب: action = start | verify
+func signup_mail(action: String, email: String, code := "") -> Dictionary:
+	var r: Dictionary = await _raw(HTTPClient.METHOD_POST, "/functions/v1/signup", {"action": action, "email": email.strip_edges().to_lower(), "code": code}, [], false)
+	if r.code == 0:
+		return {"error": "offline"}
+	return r.data if typeof(r.data) == TYPE_DICTIONARY else {"error": "failed"}
+
+func signup(username: String, password: String, display: String, email := "", ticket := "") -> String:
 	var r: Dictionary = await _raw(HTTPClient.METHOD_POST, "/functions/v1/signup", {
 		"username": username.strip_edges().to_lower(), "password": password,
-		"display_name": display.strip_edges()}, [], false)
+		"display_name": display.strip_edges(), "email": email.strip_edges().to_lower(), "ticket": ticket}, [], false)
 	if r.code == 0:
 		return "تعذر الاتصال بالإنترنت"
 	if not r.ok:
@@ -110,6 +117,9 @@ func signup(username: String, password: String, display: String) -> String:
 			"username_taken": return "اسم المستخدم محجوز، اختر غيره"
 			"bad_username": return "اسم المستخدم: 3 إلى 20 حرفاً إنجليزياً صغيراً أو أرقاماً أو _"
 			"bad_password": return "كلمة المرور: 6 أحرف على الأقل"
+			"email_required": return "البريد الإلكتروني مطلوب"
+			"email_not_verified": return "انتهت صلاحية تحقق البريد، أعد المحاولة"
+			"email_taken": return "هذا البريد مستخدم في حساب آخر"
 			_: return "تعذر إنشاء الحساب، حاول مرة أخرى"
 	return await login(username, password)
 

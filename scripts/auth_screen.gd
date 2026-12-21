@@ -10,6 +10,7 @@ var welcome: Control
 var form: Control
 var user_edit: LineEdit
 var name_edit: LineEdit
+var email_edit: LineEdit
 var pass_edit: LineEdit
 var error_label: Label
 var submit: Button
@@ -90,6 +91,10 @@ func _ready() -> void:
 	name_edit = _pill_field("اسمك الذي يظهر للآخرين")
 	name_edit.max_length = 30
 	form.add_child(name_edit)
+	email_edit = _pill_field("بريدك الإلكتروني (لتأكيد الحساب)")
+	email_edit.max_length = 120
+	email_edit.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_EMAIL_ADDRESS
+	form.add_child(email_edit)
 	pass_edit = _pill_field("كلمة المرور", true)
 	pass_edit.max_length = 64
 	pass_edit.text_submitted.connect(func(_t): _submit())
@@ -146,6 +151,7 @@ func _open_form(signup: bool) -> void:
 	welcome.visible = false
 	form.visible = true
 	name_edit.visible = signup
+	email_edit.visible = signup
 	if forgot_btn != null:
 		forgot_btn.visible = not signup
 	error_label.text = ""
@@ -178,13 +184,38 @@ func _submit() -> void:
 	if signup_mode and name_edit.text.strip_edges() == "":
 		error_label.text = "اكتب الاسم الذي تريد أن يظهر للآخرين"
 		return
+	var mail := email_edit.text.strip_edges().to_lower()
+	if signup_mode and (not mail.contains("@") or not mail.contains(".")):
+		error_label.text = "اكتب بريداً إلكترونياً صحيحاً"
+		return
 	busy = true
 	submit.disabled = true
 	error_label.text = ""
+	var ticket := ""
+	if signup_mode:
+		# تحقق من البريد برمز قبل إنشاء الحساب
+		var s1: Dictionary = await Api.signup_mail("start", mail)
+		if not s1.has("ok"):
+			busy = false
+			submit.disabled = false
+			error_label.text = _mail_err(str(s1.get("error", "")))
+			return
+		var a = await AccountFlow.ask(self, "تحقق من بريدك", "أرسلنا رمزاً من 6 أرقام إلى %s" % mail, [["الرمز", false]], "تأكيد")
+		if a == null or str(a[0]) == "":
+			busy = false
+			submit.disabled = false
+			return
+		var s2: Dictionary = await Api.signup_mail("verify", mail, str(a[0]))
+		if not s2.has("ticket"):
+			busy = false
+			submit.disabled = false
+			error_label.text = _mail_err(str(s2.get("error", "")))
+			return
+		ticket = str(s2.ticket)
 	var ov := UI.loading(self, "جارٍ الدخول…" if not signup_mode else "جارٍ إنشاء حسابك…", 0.85)
 	var err := ""
 	if signup_mode:
-		err = await Api.signup(u, p, name_edit.text)
+		err = await Api.signup(u, p, name_edit.text, mail, ticket)
 	else:
 		err = await Api.login(u, p)
 	busy = false
@@ -197,3 +228,13 @@ func _submit() -> void:
 		error_label.text = err
 	else:
 		done.emit()
+
+func _mail_err(e: String) -> String:
+	match e:
+		"bad_email": return "البريد غير صحيح"
+		"email_taken": return "هذا البريد مستخدم في حساب آخر"
+		"bad_code": return "الرمز غير صحيح أو منتهي"
+		"rate": return "طلبات كثيرة لهذا البريد، حاول بعد ساعة"
+		"send_failed": return "تعذر إرسال الرمز، حاول لاحقاً"
+		"offline": return "تعذر الاتصال بالإنترنت"
+		_: return "حدث خطأ، حاول مرة أخرى"
