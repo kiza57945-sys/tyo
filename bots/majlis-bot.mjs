@@ -254,6 +254,7 @@ export class MajlisBot {
     const cb = await this.#fetch("/rest/v1/bot_callbacks?select=id&order=id.desc&limit=1");
     this.lastCb = Number(cb.data?.[0]?.id ?? 0);
     this.running = true;
+    await this.printLinkCode();
     this.log(`البوت @${this.me.username} يعمل. الأوامر: ${[...this.commands.keys()].map((c) => "/" + c).join(" ")}`);
     let fails = 0;
     while (this.running) {
@@ -269,6 +270,18 @@ export class MajlisBot {
         await sleep(wait);
       }
     }
+  }
+
+  /** يولّد كود ربط (6 خانات، 10 دقائق) ويطبعه: أدخله في التطبيق ⋮ ← ربط بوت */
+  async linkCode() {
+    const r = await this.#fetch("/rest/v1/rpc/bot_link_code", { method: "POST", body: { bot: this.me.username } });
+    return r.ok && typeof r.data === "string" ? r.data : null;
+  }
+
+  async printLinkCode() {
+    const code = await this.linkCode();
+    if (!code) return this.log("تعذر توليد كود الربط");
+    console.log(`\n┌──────────────────────────────┐\n│  كود ربط البوت @${this.me.username}\n│\n│        ${code.split("").join("  ")}\n│\n│  التطبيق ⋮ ← ربط بوت ← أدخل الكود\n│  (صالح 10 دقائق، لمرة واحدة)\n└──────────────────────────────┘\n`);
   }
 
   stop() { this.running = false; }

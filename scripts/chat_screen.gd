@@ -410,8 +410,48 @@ func _save_sticker(path: String) -> void:
 var st_photo: Node
 var st_sound := false
 
+func _pick_gif() -> void:
+	if not DisplayServer.has_feature(DisplayServer.FEATURE_NATIVE_DIALOG_FILE):
+		UI.toast("اختيار الملفات غير مدعوم على هذا الجهاز")
+		return
+	var err := DisplayServer.file_dialog_show("اختر GIF", "", "", false, DisplayServer.FILE_DIALOG_MODE_OPEN_FILE,
+		PackedStringArray(["*.gif;ملصقات GIF;image/gif"]),
+		func(ok: bool, paths: PackedStringArray, _f: int):
+			if ok and not paths.is_empty():
+				_send_gif.call_deferred(paths[0]))
+	if err != OK:
+		UI.toast("تعذر فتح الملفات")
+
+func _send_gif(path: String) -> void:
+	if sending:
+		return
+	var bytes := FileAccess.get_file_as_bytes(path)
+	if bytes.size() < 14 or bytes.slice(0, 3).get_string_from_ascii() != "GIF":
+		UI.toast("الملف ليس GIF صالحاً")
+		return
+	sending = true
+	sticker_panel.visible = false
+	UI.toast("جارٍ رفع الـ GIF…")
+	var up: String = await Api.upload_gif(str(conv.id), bytes)
+	if up.begins_with("!"):
+		sending = false
+		UI.toast(up.substr(1))
+		return
+	var id := 0
+	if up != "":
+		id = await Api.send_message(str(conv.id), "", "sticker", up)
+	sending = false
+	if not is_inside_tree():
+		return
+	if id > 0:
+		Fx.burst(self, size / 2.0)
+		_poll()
+	else:
+		UI.toast("تعذر إرسال الـ GIF")
+
 func _sticker_menu() -> void:
 	UI.sheet("صنع ملصق", [
+		{"text": "ملصق GIF متحرك", "icon": "sparkles", "cb": _pick_gif},
 		{"text": "ملصق من صورة المعرض", "icon": "image", "cb": func(): _pick_sticker(false)},
 		{"text": "ملصق صوتي (صورة + صوت حتى 5 ثوانٍ)", "icon": "mic", "cb": func(): _pick_sticker(true)}])
 
@@ -1442,9 +1482,14 @@ func _sticker_content(m: Dictionary, mine: bool, grouped: bool, prof) -> Control
 			str(prof.get("role", "")) == "developer", UI.tone(str(prof.get("username", prof.display_name))).lightened(0.35)))
 	var path = m.get("media_path", null)
 	if path != null and str(path) != "":
-		var siv := _image_view(str(path), 300)
-		Fx.idle(siv, randf() * 1.5)
-		v.add_child(siv)
+		if str(path).ends_with(".gif"):
+			var gv := GifView.new()
+			gv.load_path(str(path))
+			v.add_child(gv)
+		else:
+			var siv := _image_view(str(path), 300)
+			Fx.idle(siv, randf() * 1.5)
+			v.add_child(siv)
 		var sb := str(m.get("body", ""))
 		if sb.begins_with("snd:"):
 			var sbtn := Button.new()
@@ -1602,7 +1647,7 @@ func _message_menu(m: Dictionary, mine: bool) -> void:
 					UI.toast("تعذر التثبيت")})
 	var txt := str(m.get("body", ""))
 	var smp := str(m.get("media_path", ""))
-	if str(m.get("kind", "text")) == "sticker" and smp != "":
+	if str(m.get("kind", "text")) == "sticker" and smp != "" and not smp.ends_with(".gif"):
 		items.append({"text": "حفظ الملصق في ملصقاتي", "icon": "star", "cb": func(): _save_sticker(smp)})
 	if int(m.id) > 0 and str(m.get("kind", "text")) in ["text", "sticker"] and txt != "":
 		items.append({"text": "إعادة توجيه", "icon": "send", "cb": func(): _forward(m)})

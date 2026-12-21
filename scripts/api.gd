@@ -719,6 +719,66 @@ func _bots_call(body: Dictionary) -> Dictionary:
 		"too_many": return {"err": "وصلت للحد الأقصى: 5 بوتات"}
 		_: return {"err": "تعذر تنفيذ الطلب، حاول مرة أخرى"}
 
+## GIF: ذاكرة مؤقتة على القرص + في الذاكرة. يرجع {frames: Array[Texture2D], delays} أو {}
+var _gifs := {}
+
+func fetch_gif(path: String) -> Dictionary:
+	if _gifs.has(path):
+		return _gifs[path]
+	var dir := "user://gifcache"
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir))
+	var file := "%s/%s.gif" % [dir, path.md5_text()]
+	var bytes := PackedByteArray()
+	if FileAccess.file_exists(file):
+		bytes = FileAccess.get_file_as_bytes(file)
+	else:
+		for attempt in 3:
+			var http := HTTPRequest.new()
+			http.timeout = 60.0
+			http.accept_gzip = false
+			add_child(http)
+			var hdrs := PackedStringArray(["apikey: " + KEY, "Authorization: Bearer " + access])
+			if http.request("%s/storage/v1/object/authenticated/chat-media/%s" % [URL, path], hdrs) == OK:
+				var res: Array = await http.request_completed
+				if res[0] == HTTPRequest.RESULT_SUCCESS and res[1] == 200:
+					bytes = res[3]
+			http.queue_free()
+			if not bytes.is_empty():
+				break
+			await get_tree().create_timer(1.5 * (attempt + 1)).timeout
+		if bytes.is_empty():
+			return {}
+		var w := FileAccess.open(file, FileAccess.WRITE)
+		if w != null:
+			w.store_buffer(bytes)
+			w.close()
+	# فك الترميز في خيط منفصل كي لا يتجمّد التطبيق
+	var out := [{}]
+	var th := Thread.new()
+	th.start(func(): out[0] = GifDecoder.decode(bytes, 256, 40))
+	while th.is_alive():
+		await get_tree().process_frame
+	th.wait_to_finish()
+	var d: Dictionary = out[0]
+	if d.is_empty() or d.frames.is_empty():
+		return {}
+	var texs: Array = []
+	for im in d.frames:
+		texs.append(ImageTexture.create_from_image(im))
+	var r := {"frames": texs, "delays": d.delays}
+	_gifs[path] = r
+	return r
+
+## يرفع GIF (حتى 3MB). يرجع المسار أو "" أو "!رسالة"
+func upload_gif(conv: String, bytes: PackedByteArray) -> String:
+	if bytes.size() > 3 * 1024 * 1024:
+		return "!الحد الأقصى لـ GIF هو 3MB (لتعمل جيداً مع الإنترنت الضعيف)"
+	var path := "%s/gif-%d.gif" % [conv, int(Time.get_unix_time_from_system() * 1000)]
+	var res: Dictionary = await _upload("/storage/v1/object/chat-media/" + path, bytes, false, "image/gif")
+	if res.code == 401 and refresh_token != "" and await refresh():
+		res = await _upload("/storage/v1/object/chat-media/" + path, bytes, false, "image/gif")
+	return path if res.ok else ""
+
 ## صورة محادثة خاصة (تتطلب أن تكون عضواً)
 func fetch_media(path: String) -> Texture2D:
 	return await fetch_image("%s/storage/v1/object/authenticated/chat-media/%s" % [URL, path], true)
