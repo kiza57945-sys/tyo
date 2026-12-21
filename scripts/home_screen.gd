@@ -91,7 +91,7 @@ func _ready() -> void:
 	add_child(fab)
 
 	timer = Timer.new()
-	timer.wait_time = 3.0
+	timer.wait_time = 3.0 * Api.poll_factor()
 	timer.timeout.connect(refresh)
 	add_child(timer)
 	timer.start()

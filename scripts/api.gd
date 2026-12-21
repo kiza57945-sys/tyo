@@ -15,10 +15,29 @@ var me := {}
 
 # ---------------------------------------------------------------- الطلبات
 
+## جودة الشبكة: متوسط زمن الاستجابة (مللي ثانية) وعدد الإخفاقات المتتالية
+var net_ms := 400.0
+var net_fails := 0
+
+func slow() -> bool:
+	return net_ms > 1800.0 or net_fails >= 2
+
+## معامل إبطاء الاستطلاع عند ضعف الشبكة (يوفّر البيانات والبطارية)
+func poll_factor() -> float:
+	return 2.0 if slow() else 1.0
+
+func _note_net(ms: float, ok: bool) -> void:
+	if ok:
+		net_ms = lerpf(net_ms, ms, 0.3)
+		net_fails = 0
+	else:
+		net_fails += 1
+
 func _raw(method: int, path: String, body = null, extra := [], with_token := true) -> Dictionary:
 	var http := HTTPRequest.new()
-	http.timeout = 20.0
+	http.timeout = 45.0 if slow() else 20.0
 	add_child(http)
+	var t0 := Time.get_ticks_msec()
 	var headers := ["apikey: " + KEY, "Content-Type: application/json"]
 	if with_token and access != "":
 		headers.append("Authorization: Bearer " + access)
@@ -31,6 +50,7 @@ func _raw(method: int, path: String, body = null, extra := [], with_token := tru
 	var res: Array = await http.request_completed
 	http.queue_free()
 	var code: int = res[1]
+	_note_net(float(Time.get_ticks_msec() - t0), res[0] == HTTPRequest.RESULT_SUCCESS and code > 0)
 	var text: String = (res[3] as PackedByteArray).get_string_from_utf8()
 	var data = JSON.parse_string(text) if text != "" else null
 	return {"ok": res[0] == HTTPRequest.RESULT_SUCCESS and code >= 200 and code < 300, "code": code, "data": data}
@@ -38,6 +58,13 @@ func _raw(method: int, path: String, body = null, extra := [], with_token := tru
 ## طلب بتجديد الجلسة تلقائياً إذا انتهت صلاحيتها
 func call_api(method: int, path: String, body = null, extra := []) -> Dictionary:
 	var r: Dictionary = await _raw(method, path, body, extra)
+	# إعادة محاولة تلقائية لطلبات القراءة عند ضعف الشبكة (دون تكرار الطلبات التي تغيّر بيانات)
+	if method == HTTPClient.METHOD_GET:
+		var tries := 0
+		while (r.code == 0 or r.code >= 500) and tries < 2:
+			tries += 1
+			await get_tree().create_timer(1.2 * tries).timeout
+			r = await _raw(method, path, body, extra)
 	if r.code == 401 and refresh_token != "":
 		if await refresh():
 			r = await _raw(method, path, body, extra)
@@ -654,8 +681,18 @@ func fetch_image(url: String, authed := false) -> Texture2D:
 			await get_tree().process_frame
 		return _images.get(url, null)
 	_waiting[url] = true
+	var cdir := "user://imgcache"
+	var cfile := "%s/%s" % [cdir, url.md5_text()]
+	if FileAccess.file_exists(cfile):
+		var cb := FileAccess.get_file_as_bytes(cfile)
+		var cimg := Image.new()
+		if cimg.load_jpg_from_buffer(cb) == OK or cimg.load_png_from_buffer(cb) == OK or cimg.load_webp_from_buffer(cb) == OK:
+			var ctex := ImageTexture.create_from_image(cimg)
+			_images[url] = ctex
+			_waiting.erase(url)
+			return ctex
 	var http := HTTPRequest.new()
-	http.timeout = 20.0
+	http.timeout = 60.0 if slow() else 20.0
 	add_child(http)
 	var tex: Texture2D = null
 	var hdrs := PackedStringArray()
@@ -671,6 +708,12 @@ func fetch_image(url: String, authed := false) -> Texture2D:
 				img = null
 			if img != null:
 				tex = ImageTexture.create_from_image(img)
+				if true:
+					DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(cdir))
+					var cw := FileAccess.open(cfile, FileAccess.WRITE)
+					if cw != null:
+						cw.store_buffer(body)
+						cw.close()
 	http.queue_free()
 	_images[url] = tex
 	_waiting.erase(url)

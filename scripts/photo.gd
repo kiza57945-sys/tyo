@@ -85,10 +85,11 @@ static func prepare_media(bytes: PackedByteArray) -> Dictionary:
 	if img == null:
 		return {}
 	var longest := maxi(img.get_width(), img.get_height())
-	if longest > MEDIA_SIDE:
-		var k := float(MEDIA_SIDE) / float(longest)
+	var side := 900 if Api.slow() else MEDIA_SIDE
+	if longest > side:
+		var k := float(side) / float(longest)
 		img.resize(maxi(1, int(img.get_width() * k)), maxi(1, int(img.get_height() * k)), Image.INTERPOLATE_LANCZOS)
-	var q := 0.85
+	var q := 0.68 if Api.slow() else 0.85
 	var jpg := img.save_jpg_to_buffer(q)
 	while jpg.size() > 4_500_000 and q > 0.4:
 		q -= 0.15

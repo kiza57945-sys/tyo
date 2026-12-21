@@ -601,7 +601,7 @@ func _poll() -> void:
 	if not fresh.is_empty():
 		idle_since = now
 	# سريع بعد الإرسال أو أثناء انتظار Zeno، عادي أثناء النشاط، بطيء عند الخمول
-	timer.wait_time = 0.6 if now < fast_until else (1.0 if now - idle_since < 60.0 else 3.0)
+	timer.wait_time = (0.6 if now < fast_until else (1.0 if now - idle_since < 60.0 else 3.0)) * Api.poll_factor()
 	if fresh.is_empty():
 		return
 	_save_cache(fresh)
