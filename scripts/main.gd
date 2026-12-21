@@ -254,7 +254,8 @@ func go_auth() -> void:
 		if bool(Api.me.get("banned", false)):
 			go_banned()
 		else:
-			go_home())
+			go_home()
+			_check_deep_link())  # دعوة وصلت قبل تسجيل الدخول: تُعالَج الآن
 	show_screen(s)
 
 func go_home(tab := -1) -> void:
