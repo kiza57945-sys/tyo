@@ -364,14 +364,24 @@ func short_time(iso: String) -> String:
 	var dt := Time.get_datetime_dict_from_unix_time(t)
 	return "%d/%d" % [dt.day, dt.month]
 
-## مؤشر التحميل: طائرة ورقية تطير في مسار متموّج وخلفها أثر منقّط
+## مؤشر التحميل: طائرة ورقية تحلّق بين سحب ونجوم متلألئة، خلفها أثر متوهّج، مع نصائح متغيّرة ونقاط تقدّم
 class PlaneLoader extends Control:
+	const TIPS := ["رسائلك محفوظة وتعمل دون إنترنت ✨", "اضغط مطولاً على الرسالة للتفاعل أو الرد", "أنشئ قناة أو مجموعة وادعُ أصدقاءك برابط", "Zeno AI يجيب ويرسم ويقرأ صورك", "يمكنك تغيير الثيم واللغة من الإعدادات"]
 	var t := 0.0
 	var caption := ""
+	var stars: Array = []
+	var clouds: Array = []
+	var tip_i := randi() % 5
 
 	func _init() -> void:
-		custom_minimum_size = Vector2(360, 190)
+		custom_minimum_size = Vector2(360, 230)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 7
+		for i in 26:
+			stars.append([rng.randf(), rng.randf() * 0.8, rng.randf_range(0.8, 2.2), rng.randf() * TAU])
+		for i in 4:
+			clouds.append([rng.randf(), 0.15 + rng.randf() * 0.6, rng.randf_range(0.6, 1.3), rng.randf_range(0.02, 0.05)])
 
 	func _process(d: float) -> void:
 		t += d
@@ -379,38 +389,76 @@ class PlaneLoader extends Control:
 
 	func _pt(u: float) -> Vector2:
 		var w := size.x
-		var cy := size.y * 0.42
+		var cy := size.y * 0.4
 		var x := lerpf(-0.08, 1.08, u) * w
-		var y := cy + sin(u * TAU * 1.6) * size.y * 0.22 - sin(u * PI) * size.y * 0.1
+		var y := cy + sin(u * TAU * 1.6) * size.y * 0.2 - sin(u * PI) * size.y * 0.1
 		return Vector2(x, y)
 
+	func _cloud(c: Vector2, sc: float, a: float) -> void:
+		var col := Color(UI.CARD2, a)
+		draw_circle(c, 16.0 * sc, col)
+		draw_circle(c + Vector2(18, 4) * sc, 12.0 * sc, col)
+		draw_circle(c + Vector2(-17, 5) * sc, 11.0 * sc, col)
+		draw_rect(Rect2(c + Vector2(-26, 4) * sc, Vector2(52, 12) * sc), col)
+
 	func _draw() -> void:
-		var u := fposmod(t * 0.42, 1.0)
-		# أثر منقّط يتلاشى
-		for i in 22:
-			var k := u - 0.012 * (i + 3)
+		var w := size.x
+		var sky_h := size.y * 0.82
+		# نجوم متلألئة
+		for st in stars:
+			var tw := 0.35 + 0.65 * (0.5 + 0.5 * sin(t * 2.2 + st[3]))
+			draw_circle(Vector2(st[0] * w, st[1] * sky_h), st[2], Color(Color.WHITE, 0.55 * tw))
+		# سحب بطيئة بتأثير عمق
+		for c in clouds:
+			var cx := fposmod(c[0] + t * c[3], 1.2) - 0.1
+			_cloud(Vector2(cx * w, c[1] * sky_h), c[2], 0.35 * c[2])
+		var u := fposmod(t * 0.4, 1.0)
+		# أثر متوهّج يتلاشى
+		for i in 30:
+			var k := u - 0.011 * (i + 3)
 			if k < 0.0:
 				continue
-			var a := 1.0 - float(i) / 22.0
-			draw_circle(_pt(k), 3.2 * a + 0.8, Color(UI.CYAN, 0.55 * a * (1.0 if i % 2 == 0 else 0.45)))
+			var a := 1.0 - float(i) / 30.0
+			var pp := _pt(k)
+			draw_circle(pp, 7.0 * a + 1.0, Color(UI.CYAN, 0.10 * a))
+			draw_circle(pp, 3.0 * a + 0.8, Color(UI.CYAN if i % 3 else Color.WHITE, 0.6 * a * (1.0 if i % 2 == 0 else 0.4)))
 		var p := _pt(u)
 		var dir := (_pt(minf(u + 0.01, 1.2)) - _pt(u - 0.01)).normalized()
-		var ang := dir.angle() + sin(t * 6.0) * 0.06
-		var xf := Transform2D(ang, p)
-		var sc := 1.25
+		var ang := dir.angle() + sin(t * 6.0) * 0.07
+		var bob := Vector2(0, sin(t * 5.0) * 2.5)
+		# ظل على الأرض
+		draw_set_transform(Vector2(p.x, size.y * 0.86), 0.0, Vector2(1.0, 0.22))
+		draw_circle(Vector2.ZERO, 26.0, Color(0, 0, 0, 0.22))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		var xf := Transform2D(ang, p + bob)
+		var sc := 1.3
+		var flap := 1.0 + sin(t * 9.0) * 0.06
 		var nose := xf * (Vector2(34, 0) * sc)
-		var top := xf * (Vector2(-24, -19) * sc)
+		var top := xf * (Vector2(-24, -19 * flap) * sc)
 		var fold := xf * (Vector2(-8, 1) * sc)
 		var bot := xf * (Vector2(-24, 15) * sc)
 		var belly := xf * (Vector2(-14, 7) * sc)
-		draw_colored_polygon(PackedVector2Array([nose, top, fold]), Color("d9ecff"))
+		# هالة
+		draw_circle(xf * Vector2(4, 0), 34.0, Color(UI.GOLD, 0.10 + 0.04 * sin(t * 3.0)))
+		draw_colored_polygon(PackedVector2Array([nose, top, fold]), Color("e6f3ff"))
 		draw_colored_polygon(PackedVector2Array([nose, fold, bot]), UI.GOLD)
 		draw_colored_polygon(PackedVector2Array([fold, belly, bot]), UI.GOLD_DARK)
 		draw_polyline(PackedVector2Array([nose, top, fold, bot, nose]), Color(Color.WHITE, 0.9), 2.0, true)
+		draw_line(nose, fold, Color(Color.WHITE, 0.55), 1.5, true)
+		# نصّ وتلميح ونقاط تقدّم
+		var f: Font = UI.font
+		var y := size.y - 34
 		if caption != "":
-			var f: Font = UI.font
-			var sz := f.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 24)
-			draw_string(f, Vector2((size.x - sz.x) / 2.0, size.y - 14), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(UI.MUTED, 0.6 + 0.4 * sin(t * 3.0)))
+			var sz := f.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 26)
+			draw_string(f, Vector2((w - sz.x) / 2.0, y), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color(UI.TEXT, 0.75 + 0.25 * sin(t * 3.0)))
+		var ph := int(t / 3.2) % TIPS.size()
+		var fade := clampf(minf(fposmod(t, 3.2), 3.2 - fposmod(t, 3.2)) * 2.5, 0.0, 1.0)
+		var tip: String = TIPS[(tip_i + ph) % TIPS.size()]
+		var ts := f.get_string_size(tip, HORIZONTAL_ALIGNMENT_LEFT, -1, 21)
+		draw_string(f, Vector2((w - ts.x) / 2.0, y + 30), tip, HORIZONTAL_ALIGNMENT_LEFT, -1, 21, Color(UI.MUTED, 0.9 * fade))
+		for i in 3:
+			var on := int(t * 2.5) % 3 == i
+			draw_circle(Vector2(w / 2.0 + (i - 1) * 18.0, y + 52), 4.5 if on else 3.0, Color(UI.CYAN, 1.0 if on else 0.35))
 
 ## يضع شاشة تحميل (طائرة ورقية) فوق parent. يرجع العقدة لتزيلها بـ queue_free
 func loading(parent: Control, caption := "", dim := 0.0) -> Control:
