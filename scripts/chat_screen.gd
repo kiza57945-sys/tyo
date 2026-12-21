@@ -279,6 +279,7 @@ func _footer() -> Control:
 	input.add_theme_stylebox_override("normal", UI.box(UI.CARD, 38, UI.LINE, 1))
 	input.add_theme_stylebox_override("focus", UI.box(UI.CARD, 38, UI.GOLD, 1))
 	input.text_submitted.connect(func(_t): _send())
+	input.text = Drafts.get_draft(str(conv.id))
 	input.text_changed.connect(_on_typing)
 	foot.add_child(input)
 	rec_btn = _round_btn("mic", _toggle_rec)
@@ -925,6 +926,7 @@ func _send() -> void:
 		var eid := edit_id
 		_clear_ctx()
 		input.text = ""
+		Drafts.set_draft(str(conv.id), "")
 		if await Api.edit_message(eid, text) and msg_data.has(eid):
 			msg_data[eid]["body"] = text
 			msg_data[eid]["edited_at"] = Time.get_datetime_string_from_system(true) + "Z"
@@ -935,6 +937,7 @@ func _send() -> void:
 	var rid := reply_id
 	_clear_ctx()
 	input.text = ""
+	Drafts.set_draft(str(conv.id), "")
 	UI.send_anim(send_btn)
 	fast_until = Time.get_unix_time_from_system() + 20.0
 	# تظهر الرسالة فوراً ثم تُثبَّت عند رد الخادم
@@ -1111,6 +1114,7 @@ func _update_subtitle() -> void:
 	sub_label.text = t
 
 func _on_typing(_t: String) -> void:
+	Drafts.set_draft(str(conv.id), input.text)
 	var now := Time.get_unix_time_from_system()
 	if now - last_typing_sent > 3.0 and input.text != "":
 		last_typing_sent = now

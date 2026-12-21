@@ -569,7 +569,10 @@ func _row(c: Dictionary) -> Control:
 	var tk: int = int(ticks.get(str(c.id), 0))
 	if tk > 0 and last_txt != "":
 		last_txt = ("✓✓ " if tk == 2 else "✓ ") + last_txt
-	var last := UI.label(last_txt if last_txt != "" else "ابدأ المحادثة", 23, UI.MUTED if int(c.unread) == 0 else UI.TEXT)
+	var dr := Drafts.get_draft(str(c.id)).replace("\n", " ").strip_edges()
+	if dr != "":
+		last_txt = "✏️ مسودة: " + dr.substr(0, 70)
+	var last := UI.label(last_txt if last_txt != "" else "ابدأ المحادثة", 23, UI.CYAN if dr != "" else (UI.MUTED if int(c.unread) == 0 else UI.TEXT))
 	last.clip_text = true
 	last.autowrap_mode = TextServer.AUTOWRAP_OFF
 	last.max_lines_visible = 1
