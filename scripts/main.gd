@@ -199,7 +199,7 @@ func _check_deep_link() -> void:
 	if booting or Api.me.is_empty():
 		return
 	var url := _read_intent_url()
-	if not (url.begins_with("zenochat://join/") or url.contains("github.io/join")):
+	if not (url.begins_with("zenochat://join/") or url.contains("github.io/join") or url.contains("github.io/ZenoChat")):
 		return
 	var code: String = Api.invite_code_from(url)
 	var pv: Dictionary = {}

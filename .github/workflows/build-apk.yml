@@ -57,6 +57,7 @@ jobs:
           flt = '<intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="zenochat" android:host="join"/></intent-filter>'
           assert "<intent-filter>" in m
           flt += '<intent-filter android:autoVerify="true"><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="https" android:host="kiza57945-sys.github.io" android:pathPrefix="/join"/></intent-filter>'
+          flt += '<intent-filter android:autoVerify="true"><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="https" android:host="kiza57945-sys.github.io" android:pathPrefix="/ZenoChat"/></intent-filter>'
           m = m.replace("<intent-filter>", flt + "<intent-filter>", 1)
           open(f, "w", encoding="utf-8").write(m)
           # خدمة الإشعارات في الخلفية: الصلاحيات والخدمة والمستقبل + أكواد Java

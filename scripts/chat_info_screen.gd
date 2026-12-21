@@ -146,7 +146,7 @@ func _share_invite() -> void:
 	if code == "":
 		UI.toast("تعذر إنشاء رابط الدعوة")
 		return
-	var text := "انضم إلى «%s» في ZenoChat\nhttps://kiza57945-sys.github.io/join/?c=%s\nكود الدعوة: %s" % [conv.get("title", ""), code, code]
+	var text := "انضم إلى «%s» في ZenoChat\nhttps://kiza57945-sys.github.io/ZenoChat/?c=%s\nكود الدعوة: %s" % [conv.get("title", ""), code, code]
 	DisplayServer.clipboard_set(text)
 	UI.sheet("رابط الدعوة", [
 		{"text": "نسخ الدعوة (تم النسخ ✓)  " + code, "icon": "copy", "cb": func(): DisplayServer.clipboard_set(text); UI.toast("تم النسخ")},
