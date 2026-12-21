@@ -8,6 +8,9 @@ CI: `.github/workflows/build-apk.yml` يبني حزمة التحديث `update.p
 حسابات + بريد إلزامي، محادثات/قنوات/مجموعات/مجتمعات، بوتات، Zeno AI، مكالمات صوتية، حالات، إشعارات خلفية (خدمة أندرويد)،
 حظر/اعتراضات، لوحة مطور، تحديث OTA، لغات ar/en/fr، إعدادات بشكل واتساب، رابط دعوة + تأكيد الانضمام، شاشة الحقوق والخصوصية.
 
+## صنع البوتات (مقيّد)
+BotFather (`botfather` v2) + trigger `bot_gate`: صنع البوتات للمطوّر ومن يمنحهم المطوّر فقط (`/allow @user`, `/deny @user`, `/makers` داخل محادثة BotFather؛ جدول `bot_makers`). أوامر البوت: `/addcommand` `/delcommand` `/setcommands`. لم يُنفَّذ بعد: ربط البوتات بأجهزة مرتبطة.
+
 ## معلّق (بالأولوية)
 1. **App Links**: المستخدم أنشأ ريبو اسمه `-` بالخطأ؛ يجب أن يُعاد تسميته إلى `kiza57945-sys.github.io` ثم رفع `ci/assetlinks.json`
    إلى `.well-known/assetlinks.json` فيه + `.nojekyll`، وتفعيل Pages. يحتاج APK جديداً (manifest).

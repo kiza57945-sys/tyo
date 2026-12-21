@@ -671,6 +671,10 @@ func my_bots() -> Array:
 	return r.data if r.ok and typeof(r.data) == TYPE_ARRAY else []
 
 ## ينشئ بوتاً. يرجع {err, username, token}
+func can_i_make_bots() -> bool:
+	var d = await rpc_data("can_i_make_bots", {})
+	return d == true
+
 func create_bot(username: String, display: String) -> Dictionary:
 	return await _bots_call({"action": "create", "username": username, "display_name": display})
 

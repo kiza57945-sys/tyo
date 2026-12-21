@@ -128,6 +128,11 @@ func _create() -> void:
 		return
 	busy = true
 	create_btn.disabled = true
+	if not await Api.can_i_make_bots():
+		busy = false
+		create_btn.disabled = false
+		UI.toast("🔒 صنع البوتات للمطوّر ومن يختارهم فقط")
+		return
 	var r: Dictionary = await Api.create_bot(u, n)
 	busy = false
 	if not is_inside_tree():
