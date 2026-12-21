@@ -440,7 +440,7 @@ func zune_conversation() -> Dictionary:
 	var cid := await start_direct(zid)
 	if cid == "":
 		return {}
-	return {"id": cid, "kind": "direct", "is_group": false, "title": "ZUne AI", "display_name": "ZUne AI",
+	return {"id": cid, "kind": "direct", "is_group": false, "title": "Zeno AI", "display_name": "Zeno AI",
 		"username": "zune_ai", "avatar_url": null, "is_bot": true, "verified": true, "role": "user",
 		"other_id": zid, "my_role": "member", "members": 2}
 

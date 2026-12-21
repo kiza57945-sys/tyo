@@ -636,7 +636,7 @@ func _build_zeno() -> Control:
 	var go := UI.button("ابدأ المحادثة", func(): _open_zeno(""), "gold", "sparkles")
 	go.custom_minimum_size.y = 92
 	v.add_child(go)
-	var zu := UI.button("ZUne AI — الذكاء الغامض 👁️", _open_zune, "soft", "eye")
+	var zu := UI.button("Zeno AI 👁️ — الذكاء الغامض", _open_zune, "soft", "eye")
 	zu.custom_minimum_size.y = 84
 	v.add_child(zu)
 	var bf := UI.button("BotFather — اصنع بوتك الخاص", _open_botfather, "soft", "bot")
@@ -666,7 +666,7 @@ func _open_botfather() -> void:
 func _open_zune() -> void:
 	var conv: Dictionary = await Api.zune_conversation()
 	if conv.is_empty():
-		UI.toast("تعذر فتح ZUne AI، تأكد من الإنترنت")
+		UI.toast("تعذر فتح Zeno AI، تأكد من الإنترنت")
 		return
 	open_chat.emit(conv)
 
