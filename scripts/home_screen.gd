@@ -20,6 +20,7 @@ var query := ""
 var busy := false
 
 var chat_list: VBoxContainer
+var stagger_done := false
 var chip_row: HBoxContainer
 var empty_box: Control
 var search_row: Control
@@ -521,6 +522,9 @@ func _render_list() -> void:
 	empty_box.visible = items.is_empty()
 	for c in items:
 		chat_list.add_child(_row(c))
+	if not stagger_done and not items.is_empty():
+		stagger_done = true
+		Fx.stagger(chat_list, 0.04, 12)
 
 func _row(c: Dictionary) -> Control:
 	var b := Button.new()

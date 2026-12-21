@@ -18,6 +18,7 @@ var send_btn: Button
 var timer: Timer
 var photo: Node
 var sticker_panel: Control
+var zeno_img := false
 var zeno_label: Label
 var last_id := 0
 var marked_id := 0
@@ -269,6 +270,7 @@ func _footer() -> Control:
 		{"text": "كاميرا", "icon": "camera", "cb": _open_camera},
 		{"text": "صورة", "icon": "image", "cb": func(): photo.pick()},
 		{"text": "ملف (pdf, zip, docx, mp3…)", "icon": "file-text", "cb": _pick_file},
+		{"text": "توليد صورة بالذكاء الاصطناعي ✨", "icon": "sparkles", "cb": _imagine_dialog},
 		{"text": "استطلاع رأي", "icon": "check-check", "cb": _poll_dialog}])))
 	input = UI.field("اكتب رسالة")
 	input.custom_minimum_size.y = 76
@@ -320,6 +322,7 @@ func _build_stickers() -> Control:
 	g.add_theme_constant_override("h_separation", 8)
 	g.add_theme_constant_override("v_separation", 8)
 	sc.add_child(g)
+	st_grid = g
 	var plus := UI.button("", func(): _sticker_menu(), "soft", "plus")
 	plus.custom_minimum_size = Vector2(150, 150)
 	g.add_child(plus)
@@ -331,12 +334,78 @@ func _build_stickers() -> Control:
 		b.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
 		b.custom_minimum_size = Vector2(150, 150)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.pressed.connect(func(): _send_sticker(name))
+		b.pressed.connect(func():
+			Fx.bounce(b)
+			_send_sticker(name))
 		g.add_child(b)
 	var hint := UI.label("لملصق مخصص اكتب: /sticker وصف الملصق  (يرسمه Zeno AI)", 20, UI.MUTED)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(hint)
 	return pc
+
+var st_grid: GridContainer
+var saved_nodes: Array = []
+var shimmer_node: Control
+
+## الملصقات المحفوظة من الآخرين (ملفات PNG محلية)
+func _saved_dir() -> String:
+	return "user://saved_stickers"
+
+func _fill_saved() -> void:
+	for n in saved_nodes:
+		if is_instance_valid(n):
+			n.queue_free()
+	saved_nodes.clear()
+	var d := DirAccess.open(_saved_dir())
+	if d == null:
+		return
+	for fn in d.get_files():
+		if not fn.ends_with(".png"):
+			continue
+		var img := Image.load_from_file(_saved_dir() + "/" + fn)
+		if img == null:
+			continue
+		var b := TextureButton.new()
+		b.texture_normal = ImageTexture.create_from_image(img)
+		b.ignore_texture_size = true
+		b.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
+		b.custom_minimum_size = Vector2(150, 150)
+		var path := _saved_dir() + "/" + fn
+		b.pressed.connect(func():
+			Fx.bounce(b)
+			_send_saved(path))
+		st_grid.add_child(b)
+		st_grid.move_child(b, 1)
+		saved_nodes.append(b)
+
+func _send_saved(path: String) -> void:
+	if sending:
+		return
+	var img := Image.load_from_file(path)
+	if img == null:
+		return
+	sending = true
+	sticker_panel.visible = false
+	var up: String = await Api.upload_sticker(str(conv.id), img.save_png_to_buffer())
+	var id := 0
+	if up != "":
+		id = await Api.send_message(str(conv.id), "", "sticker", up)
+	sending = false
+	if id > 0:
+		_poll()
+	else:
+		UI.toast("تعذر إرسال الملصق")
+
+## حفظ ملصق وصل من شخص آخر في مجموعتي
+func _save_sticker(path: String) -> void:
+	var tex: Texture2D = await Api.fetch_media(path)
+	if tex == null:
+		UI.toast("تعذر حفظ الملصق")
+		return
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(_saved_dir()))
+	var fn := "%s/%d.png" % [_saved_dir(), Time.get_ticks_usec()]
+	tex.get_image().save_png(fn)
+	UI.toast("⭐ حُفظ الملصق في ملصقاتي")
 
 var st_photo: Node
 var st_sound := false
@@ -381,6 +450,7 @@ func _on_sticker_image(_jpg: PackedByteArray, img: Image) -> void:
 	if not is_inside_tree():
 		return
 	if id > 0:
+		Fx.burst(self, size / 2.0)
 		_poll()
 	else:
 		UI.toast("تعذر إرسال الملصق")
@@ -442,6 +512,9 @@ func _record_sticker_sound() -> Dictionary:
 
 func _toggle_stickers() -> void:
 	sticker_panel.visible = not sticker_panel.visible
+	if sticker_panel.visible and st_grid != null:
+		_fill_saved()
+		Fx.stagger(st_grid, 0.03, 20)
 
 func back() -> void:
 	if sticker_panel != null and sticker_panel.visible:
@@ -748,9 +821,7 @@ func _render_pin() -> void:
 				scroll.ensure_control_visible(nodes[pid]), CONNECT_ONE_SHOT)
 
 func _pop_in(node: Control) -> void:
-	node.modulate.a = 0.0
-	var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	tw.tween_property(node, "modulate:a", 1.0, 0.25)
+	Fx.pop(node)
 
 func _flush_outbox() -> void:
 	var pending := outbox.duplicate()
@@ -769,7 +840,30 @@ func _flush_outbox() -> void:
 			outbox.append(o)
 			break
 
+func _imagine_dialog() -> void:
+	var r = await AccountFlow.ask(self, "توليد صورة ✨", "صف الصورة التي تريدها", [["مثال: قطة فضائية على القمر", false]], "ارسم")
+	if r == null or str(r[0]).strip_edges() == "":
+		return
+	input.text = "/imagine " + str(r[0]).strip_edges()
+	_send()
+
+func _set_shimmer(on: bool) -> void:
+	if on and not is_instance_valid(shimmer_node):
+		shimmer_node = Fx.Shimmer.new()
+		var row := HBoxContainer.new()
+		row.add_child(shimmer_node)
+		shimmer_node.set_meta("row", row)
+		msgs.add_child(row)
+		Fx.pop(row)
+		_scroll_bottom()
+	elif not on and is_instance_valid(shimmer_node):
+		var row: Node = shimmer_node.get_meta("row")
+		if is_instance_valid(row):
+			row.queue_free()
+		shimmer_node = null
+
 func _set_zeno_waiting(on: bool) -> void:
+	_set_shimmer(on and zeno_img)
 	zeno_until = Time.get_unix_time_from_system() + 150.0 if on else 0.0
 	if on:
 		fast_until = maxf(fast_until, zeno_until)
@@ -823,6 +917,7 @@ func _send() -> void:
 			msg_data[id] = temp
 			_rebuild(id)
 		if _triggers_zeno(text):
+			zeno_img = RegEx.create_from_string("^\\s*/?(imagine|ارسم|صورة|sticker|ملصق)\\s").search(text) != null
 			_set_zeno_waiting(true)
 			Api.ask_zeno(id)
 		elif str(conv.get("username", "")) == "botfather":
@@ -1347,7 +1442,9 @@ func _sticker_content(m: Dictionary, mine: bool, grouped: bool, prof) -> Control
 			str(prof.get("role", "")) == "developer", UI.tone(str(prof.get("username", prof.display_name))).lightened(0.35)))
 	var path = m.get("media_path", null)
 	if path != null and str(path) != "":
-		v.add_child(_image_view(str(path), 300))
+		var siv := _image_view(str(path), 300)
+		Fx.idle(siv, randf() * 1.5)
+		v.add_child(siv)
 		var sb := str(m.get("body", ""))
 		if sb.begins_with("snd:"):
 			var sbtn := Button.new()
@@ -1370,6 +1467,7 @@ func _sticker_content(m: Dictionary, mine: bool, grouped: bool, prof) -> Control
 		t.custom_minimum_size = Vector2(230, 230)
 		t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		Fx.idle(t, randf() * 1.5)
 		v.add_child(t)
 	var tm := UI.label(UI.local_hm(str(m.get("created_at", ""))), 17, UI.MUTED)
 	tm.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if mine else HORIZONTAL_ALIGNMENT_LEFT
@@ -1503,6 +1601,9 @@ func _message_menu(m: Dictionary, mine: bool) -> void:
 				else:
 					UI.toast("تعذر التثبيت")})
 	var txt := str(m.get("body", ""))
+	var smp := str(m.get("media_path", ""))
+	if str(m.get("kind", "text")) == "sticker" and smp != "":
+		items.append({"text": "حفظ الملصق في ملصقاتي", "icon": "star", "cb": func(): _save_sticker(smp)})
 	if int(m.id) > 0 and str(m.get("kind", "text")) in ["text", "sticker"] and txt != "":
 		items.append({"text": "إعادة توجيه", "icon": "send", "cb": func(): _forward(m)})
 	if str(m.get("kind", "text")) == "text" and txt != "":

@@ -160,6 +160,7 @@ func button(text: String, cb: Callable, kind := "soft", icon_name := "") -> Butt
 		b.add_theme_constant_override("icon_max_width", 34)
 		b.add_theme_constant_override("h_separation", 12)
 	b.pressed.connect(cb)
+	Fx.press(b)
 	return b
 
 func icon_button(icon_name: String, cb: Callable, kind := "ghost") -> Button:
