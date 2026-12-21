@@ -116,6 +116,16 @@ func _bot_row(b: Dictionary) -> Control:
 	key.custom_minimum_size = Vector2(0, 68)
 	key.add_theme_font_size_override("font_size", 21)
 	row.add_child(key)
+	var lk := UI.button("كود ربط", func():
+		var c: String = await Api.bot_link_code(str(b.username))
+		if c == "":
+			UI.toast("تعذر إنشاء الكود")
+			return
+		DisplayServer.clipboard_set(c)
+		UI.sheet("كود الربط: %s  (صالح 10 دقائق، تم نسخه)" % c, [{"text": "الشاشة الرئيسية ⋮ ← ربط بوت، ثم أدخل الكود", "icon": "link", "cb": func(): pass}]), "soft", "link")
+	lk.custom_minimum_size = Vector2(0, 68)
+	lk.add_theme_font_size_override("font_size", 21)
+	row.add_child(lk)
 	return panel
 
 func _create() -> void:

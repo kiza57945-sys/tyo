@@ -684,6 +684,16 @@ func my_bots() -> Array:
 	return r.data if r.ok and typeof(r.data) == TYPE_ARRAY else []
 
 ## ينشئ بوتاً. يرجع {err, username, token}
+## كود ربط مؤقت (10 دقائق) لبوتي. يرجع "" عند الفشل
+func bot_link_code(bot_username: String) -> String:
+	var d = await rpc_data("bot_link_code", {"bot": bot_username})
+	return str(d) if d != null else ""
+
+## ربط بوت بالكود: يرجع {conv,username,name} أو {} عند الرفض
+func link_bot(code: String) -> Dictionary:
+	var d = await rpc_data("link_bot", {"code": code})
+	return d if typeof(d) == TYPE_DICTIONARY else {}
+
 func can_i_make_bots() -> bool:
 	var d = await rpc_data("can_i_make_bots", {})
 	return d == true

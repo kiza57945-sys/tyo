@@ -220,6 +220,7 @@ func _top_menu() -> void:
 		{"text": "قناة جديدة", "icon": "megaphone", "cb": func(): open_new_channel.emit()},
 		{"text": "المجتمعات", "icon": "globe", "cb": func(): open_communities.emit()},
 		{"text": "الانضمام بكود دعوة", "icon": "link", "cb": _join_code},
+		{"text": "ربط بوت", "icon": "bot", "cb": _link_bot},
 		{"text": "الإعدادات", "icon": "settings", "cb": func(): open_profile.emit()}])
 
 func _join_code() -> void:
@@ -259,6 +260,118 @@ func _join_code() -> void:
 	v.add_child(UI.button("إلغاء", func(): layer.queue_free(), "ghost"))
 	layer.add_child(panel)
 	get_tree().root.add_child(layer)
+
+## ربط بوت برمز من 6 خانات، مع حركة نجاح (علامة صح تنبض) ورفض (اهتزاز أحمر)
+func _link_bot() -> void:
+	var layer := Control.new()
+	layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.7)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(dim)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UI.box(UI.PANEL, 28, UI.LINE, 1))
+	panel.set_anchors_preset(Control.PRESET_CENTER)
+	panel.custom_minimum_size.x = 620
+	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 16)
+	panel.add_child(v)
+	v.add_child(UI.label("ربط بوت", 30, UI.TEXT))
+	var hint := UI.label("أدخل الرمز المكوّن من 6 خانات الذي يعطيك إياه صاحب البوت", 21, UI.MUTED)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(hint)
+	var boxes := HBoxContainer.new()
+	boxes.alignment = BoxContainer.ALIGNMENT_CENTER
+	boxes.layout_direction = Control.LAYOUT_DIRECTION_LTR
+	boxes.add_theme_constant_override("separation", 10)
+	v.add_child(boxes)
+	var cells: Array = []
+	for i in 6:
+		var pc := PanelContainer.new()
+		pc.custom_minimum_size = Vector2(76, 96)
+		pc.add_theme_stylebox_override("panel", UI.box(UI.CARD, 16, UI.LINE, 2))
+		var l := UI.label("", 44, UI.TEXT)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		pc.add_child(l)
+		boxes.add_child(pc)
+		cells.append([pc, l])
+	var f := UI.field("الرمز")
+	f.max_length = 6
+	f.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(f)
+	var status := UI.label("", 24, UI.MUTED)
+	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(status)
+	var busy := [false]
+	var paint := func(col: Color):
+		for i in 6:
+			var ch: String = f.text.substr(i, 1)
+			cells[i][1].text = ch
+			var on: bool = ch != "" or i == f.text.length()
+			cells[i][0].add_theme_stylebox_override("panel", UI.box(UI.CARD, 16, col if (ch != "" or i == f.text.length()) else UI.LINE, 2))
+	paint.call(UI.GOLD)
+	var reject := func():
+		status.text = "✖ رمز غير صحيح أو منتهي"
+		status.add_theme_color_override("font_color", UI.DANGER)
+		paint.call(UI.DANGER)
+		Input.vibrate_handheld(120)
+		panel.pivot_offset = panel.size / 2.0
+		var tw: Tween = panel.create_tween()
+		for dx in [-22, 22, -16, 16, -8, 8, 0]:
+			tw.tween_property(panel, "position:x", panel.position.x + dx, 0.05)
+		await tw.finished
+		busy[0] = false
+		f.text = ""
+		status.text = ""
+		paint.call(UI.GOLD)
+	var accept := func(r: Dictionary):
+		status.text = "✔ تم ربط @%s" % str(r.get("username", ""))
+		status.add_theme_color_override("font_color", Color("3ddc84"))
+		paint.call(Color("3ddc84"))
+		Input.vibrate_handheld(40)
+		for i in 6:
+			var pc: Control = cells[i][0]
+			pc.pivot_offset = pc.size / 2.0
+			var tw: Tween = pc.create_tween()
+			tw.tween_interval(i * 0.06)
+			tw.tween_property(pc, "scale", Vector2(1.18, 1.18), 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			tw.tween_property(pc, "scale", Vector2.ONE, 0.12)
+		panel.pivot_offset = panel.size / 2.0
+		var pt: Tween = panel.create_tween()
+		pt.tween_interval(0.5)
+		pt.tween_property(panel, "scale", Vector2(1.04, 1.04), 0.1)
+		pt.tween_property(panel, "modulate:a", 0.0, 0.25)
+		await pt.finished
+		layer.queue_free()
+		var all: Array = await Api.my_conversations()
+		for c in all:
+			if str(c.id) == str(r.get("conv", "")):
+				open_chat.emit(c)
+				break
+	f.text_changed.connect(func(t: String):
+		var up := t.to_upper()
+		if up != t:
+			f.text = up
+			f.caret_column = up.length()
+		paint.call(UI.GOLD)
+		if up.length() == 6 and not busy[0]:
+			busy[0] = true
+			status.text = "جارٍ الربط…"
+			status.add_theme_color_override("font_color", UI.MUTED)
+			var r: Dictionary = await Api.link_bot(up)
+			if not is_instance_valid(layer):
+				return
+			if r.is_empty():
+				await reject.call()
+			else:
+				await accept.call(r))
+	v.add_child(UI.button("إلغاء", func(): layer.queue_free(), "ghost"))
+	layer.add_child(panel)
+	get_tree().root.add_child(layer)
+	f.grab_focus()
 
 func _new_menu() -> void:
 	_top_menu()
