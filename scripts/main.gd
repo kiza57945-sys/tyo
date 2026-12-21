@@ -199,13 +199,28 @@ func _check_deep_link() -> void:
 	if booting or Api.me.is_empty():
 		return
 	var url := _read_intent_url()
-	if not (url.begins_with("zenochat://join/") or url.contains("/j.html?c=")):
+	if not (url.begins_with("zenochat://join/") or url.contains("github.io/join")):
 		return
-	var c: Dictionary = await Api.join_by_link(url)
-	if c.is_empty():
+	var code: String = Api.invite_code_from(url)
+	var pv: Dictionary = {}
+	if code != "":
+		pv = await Api.invite_preview(code)
+	if pv.is_empty():
 		UI.toast("رابط الدعوة غير صالح أو أُبطل")
 		return
-	go_chat(c)
+	var kinds := {"channel": "القناة", "group": "المجموعة", "community": "المجتمع"}
+	var what: String = kinds.get(str(pv.get("kind", "")), "المحادثة")
+	if pv.get("already", false):
+		var c0: Dictionary = await Api.join_by_link(url)
+		if not c0.is_empty():
+			go_chat(c0)
+		return
+	UI.confirm("هل تريد الانضمام إلى %s «%s»؟ (%d عضو)" % [what, pv.get("name", ""), int(pv.get("members", 0))], "انضمام", func():
+		var c: Dictionary = await Api.join_by_link(url)
+		if c.is_empty():
+			UI.toast("تعذر الانضمام")
+			return
+		go_chat(c), false)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:

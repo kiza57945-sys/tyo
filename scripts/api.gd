@@ -334,13 +334,22 @@ func discover_channels(q: String) -> Array:
 	return d if typeof(d) == TYPE_ARRAY else []
 
 ## الانضمام برابط (https أو zenochat://) أو كود. يرجع المحادثة جاهزة للفتح أو {}
-func join_by_link(text: String) -> Dictionary:
+func invite_code_from(text: String) -> String:
 	var code := text.strip_edges()
 	if code.contains("c="):
 		code = code.get_slice("c=", 1).get_slice("&", 0)
 	else:
 		code = code.rstrip("/").get_slice("/", code.rstrip("/").get_slice_count("/") - 1)
-	if code.length() < 6:
+	return code if code.length() >= 6 else ""
+
+## معاينة الدعوة دون انضمام: {kind,name,members,already} أو {}
+func invite_preview(code: String) -> Dictionary:
+	var d = await rpc_data("invite_preview", {"code": code})
+	return d if typeof(d) == TYPE_DICTIONARY else {}
+
+func join_by_link(text: String) -> Dictionary:
+	var code := invite_code_from(text)
+	if code == "":
 		return {}
 	var r: Dictionary = await join_by_invite(code)
 	if r.is_empty() or r.get("id") == null:
