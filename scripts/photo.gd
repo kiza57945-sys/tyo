@@ -19,13 +19,14 @@ func _open_gallery() -> bool:
 	var granted := OS.get_granted_permissions()
 	if not ("android.permission.READ_MEDIA_IMAGES" in granted or "android.permission.READ_EXTERNAL_STORAGE" in granted):
 		OS.request_permissions()
-		var t := get_tree().create_timer(20.0)
+		var t := get_tree().create_timer(10.0)
 		var fin := [false]
 		get_tree().on_request_permissions_result.connect(func(_p, _g): fin[0] = true, CONNECT_ONE_SHOT)
 		while not fin[0] and t.time_left > 0.0:
 			await get_tree().process_frame
 		granted = OS.get_granted_permissions()
 		if not ("android.permission.READ_MEDIA_IMAGES" in granted or "android.permission.READ_EXTERNAL_STORAGE" in granted):
+			UI.toast("لم يُمنح إذن الصور — سنفتح منتقي الملفات. (أو فعّل الإذن: إعدادات الهاتف ← التطبيقات ← ZenoChat ← الأذونات)")
 			return false
 	var g := GalleryPicker.new()
 	g.picked.connect(func(path: String): _load.call_deferred(path))
@@ -35,13 +36,13 @@ func _open_gallery() -> bool:
 
 func _pick_dialog() -> void:
 	if not DisplayServer.has_feature(DisplayServer.FEATURE_NATIVE_DIALOG_FILE):
-		UI.toast("اختيار الصور غير مدعوم على هذا الجهاز")
+		UI.toast("منتقي الصور غير مدعوم في هذه النسخة — ثبّت آخر APK من صفحة التحميل")
 		return
 	var err := DisplayServer.file_dialog_show("اختر صورتك" if mode == "avatar" else "اختر صورة للإرسال", "", "", false,
 		DisplayServer.FILE_DIALOG_MODE_OPEN_FILE,
 		PackedStringArray(["*.jpg,*.jpeg,*.png,*.webp;صور;image/*"]), _on_dialog)
 	if err != OK:
-		UI.toast("تعذر فتح معرض الصور")
+		UI.toast("تعذر فتح معرض الصور (رمز %d). ثبّت آخر APK وفعّل إذن الصور." % err)
 
 func _on_dialog(ok: bool, paths: PackedStringArray, _filter: int) -> void:
 	if ok and not paths.is_empty():
