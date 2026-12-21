@@ -52,7 +52,7 @@ jobs:
           EOT
           # رابط الدعوة zenochat://join/<رمز>
           python3 - <<'PY'
-          import glob; f = glob.glob("android/build/**/AndroidManifest.xml", recursive=True)[0]; print(f)
+          import glob; f = sorted(x for x in glob.glob("android/build/**/AndroidManifest.xml", recursive=True) if "<intent-filter>" in open(x, encoding="utf-8").read() and "/src/instrumented/" not in x and "/build/intermediates/" not in x)[0]; print(f)
           m = open(f, encoding="utf-8").read()
           flt = '<intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="zenochat" android:host="join"/></intent-filter>'
           assert "<intent-filter>" in m
