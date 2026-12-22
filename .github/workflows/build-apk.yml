@@ -62,7 +62,7 @@ jobs:
           open(f, "w", encoding="utf-8").write(m)
           # خدمة الإشعارات في الخلفية: الصلاحيات والخدمة والمستقبل + أكواد Java
           m = open(f, encoding="utf-8").read()
-          perms = "".join('<uses-permission android:name="android.permission.%s"/>' % p for p in ["FOREGROUND_SERVICE", "FOREGROUND_SERVICE_SPECIAL_USE", "POST_NOTIFICATIONS", "RECEIVE_BOOT_COMPLETED", "WAKE_LOCK", "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", "USE_FULL_SCREEN_INTENT"])
+          perms = "".join('<uses-permission android:name="android.permission.%s"/>' % p for p in ["FOREGROUND_SERVICE", "FOREGROUND_SERVICE_SPECIAL_USE", "POST_NOTIFICATIONS", "RECEIVE_BOOT_COMPLETED", "WAKE_LOCK", "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", "USE_FULL_SCREEN_INTENT", "BLUETOOTH", "BLUETOOTH_ADMIN", "BLUETOOTH_ADVERTISE", "BLUETOOTH_CONNECT", "BLUETOOTH_SCAN", "ACCESS_WIFI_STATE", "CHANGE_WIFI_STATE", "ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION", "NEARBY_WIFI_DEVICES"])
           comps = '<service android:name="com.zenochat.app.ZenoService" android:exported="false" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="messaging"/></service><receiver android:name="com.zenochat.app.BootReceiver" android:exported="true"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter></receiver>'
           assert "<application" in m and "</application>" in m
           m = m.replace("<application", perms + "<application", 1).replace("</application>", comps + "</application>", 1)
@@ -70,6 +70,20 @@ jobs:
           import shutil, os
           shutil.copytree("android_extra/java", os.path.join(os.path.dirname(f), "java"), dirs_exist_ok=True)
           print("service patched into", f)
+          # مكتبة Nearby Connections (مراسلة قريبة بلا إنترنت)
+          import re
+          g = os.path.join("android", "build", "build.gradle")
+          t = open(g, encoding="utf-8").read()
+          done = False
+          for mm in re.finditer(r"dependencies\s*\{", t):
+              seg = t[mm.end():mm.end() + 600].split("}")[0]
+              if "classpath" not in seg and "implementation" in seg:
+                  t = t[:mm.end()] + "\n    implementation 'com.google.android.gms:play-services-nearby:19.3.0'" + t[mm.end():]
+                  done = True
+                  break
+          assert done, "dependencies block not found"
+          open(g, "w", encoding="utf-8").write(t)
+          print("nearby dependency added")
           PY
           cp ci/zenochat-debug.keystore debug.keystore  # توقيع ثابت: يسمح بالتحديث فوق النسخة المثبتة
 

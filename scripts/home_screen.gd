@@ -221,8 +221,14 @@ func _top_menu() -> void:
 		{"text": "قناة جديدة", "icon": "megaphone", "cb": func(): open_new_channel.emit()},
 		{"text": "المجتمعات", "icon": "globe", "cb": func(): open_communities.emit()},
 		{"text": "الانضمام بكود دعوة", "icon": "link", "cb": _join_code},
+		{"text": "مراسلة قريبة بلا إنترنت 📡", "icon": "wifi-off", "cb": _open_nearby},
 		{"text": "ربط بوت", "icon": "bot", "cb": _link_bot},
 		{"text": "الإعدادات", "icon": "settings", "cb": func(): open_profile.emit()}])
+
+func _open_nearby() -> void:
+	var s := preload("res://scripts/nearby_screen.gd").new()
+	s.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(s)
 
 func _join_code() -> void:
 	var layer := Control.new()
