@@ -41,9 +41,8 @@ static func make(username: String, token: String) -> String:
 //    لتشغيله دائماً على خادم: استخدم  pm2 start my_bot.mjs  أو خدمة استضافة.
 //
 // ── ملاحظات ──────────────────────────────────────────────
-// • أضف أوامر البوت لتظهر في القائمة للمستخدمين: أرسل لـ BotFather
-//      /addcommand @{u} start - ابدأ
-// • الأوامر في الكود أسفل هذا الملف هي ما يرد به البوت فعلياً.
+// • أوامر البوت تُنشر تلقائياً في قائمة التطبيق عند تشغيل البوت (من أوصاف bot.command أدناه).
+//   ويمكنك أيضاً إدارتها يدوياً عبر BotFather: /addcommand @{u} start - ابدأ
 // ════════════════════════════════════════════════════════
 
 import { MajlisBot } from "./majlis-bot.mjs";
@@ -59,15 +58,17 @@ const bot = new MajlisBot({
 // ctx.rest          النص بعد الأمر كاملاً
 // ctx.sender.name   اسم من كتب الأمر
 
+// الوصف (المعامل الثالث) يظهر للمستخدمين في قائمة أوامر البوت داخل التطبيق،
+// ويُنشر تلقائياً عند تشغيل البوت. لإضافة أمر: أضف سطر bot.command جديداً بوصفه ثم أعد التشغيل.
 bot.command("start", (ctx) =>
-  ctx.reply(`أهلاً ${ctx.sender.name ?? ""}! أنا بوت جديد على ZenoChat 🤖\\nاكتب /help لأعرض لك الأوامر.`));
+  ctx.reply(`أهلاً ${ctx.sender.name ?? ""}! أنا بوت جديد على ZenoChat 🤖\\nاكتب /help لأعرض لك الأوامر.`), "البداية");
 
 bot.command("help", (ctx) =>
-  ctx.reply(["الأوامر:", "/start — البداية", "/help — المساعدة", "/ping — اختبار", "/echo نص — أكرر كلامك"].join("\\n")));
+  ctx.reply(["الأوامر:", "/start — البداية", "/help — المساعدة", "/ping — اختبار", "/echo نص — أكرر كلامك"].join("\\n")), "قائمة الأوامر");
 
-bot.command("ping", (ctx) => ctx.reply("pong 🏓"));
+bot.command("ping", (ctx) => ctx.reply("pong 🏓"), "اختبار الاتصال");
 
-bot.command("echo", (ctx) => ctx.reply(ctx.rest || "اكتب نصاً بعد الأمر، مثل: /echo مرحبا"));
+bot.command("echo", (ctx) => ctx.reply(ctx.rest || "اكتب نصاً بعد الأمر، مثل: /echo مرحبا"), "أكرر ما تكتبه");
 
 // ردّ على أي رسالة عادية (ليست أمراً)
 bot.onText((ctx) => {

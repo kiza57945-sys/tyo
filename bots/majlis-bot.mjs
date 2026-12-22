@@ -48,9 +48,19 @@ export class MajlisBot {
   }
 
   /** أمر يبدأ بشرطة مائلة: bot.command("ping", ctx => ...) — يعمل بالعربية أيضاً: "مساعدة" */
-  command(name, handler) {
-    this.commands.set(name.replace(/^\//, "").toLowerCase(), handler);
+  command(name, handler, description) {
+    const k = name.replace(/^\//, "").toLowerCase();
+    this.commands.set(k, handler);
+    if (description !== undefined) (this.descriptions ??= new Map()).set(k, String(description));
     return this;
+  }
+
+  /** يرسل قائمة أوامر البوت للتطبيق ليعرضها للمستخدمين. يُستدعى تلقائياً عند start()
+   *  إذا مررت وصفاً لأمر واحد على الأقل: bot.command("ping", h, "اختبار الاتصال"). يرجع عدد الأوامر المحفوظة. */
+  async setCommands(list) {
+    const cmds = (list ?? [...(this.descriptions ?? new Map()).keys()].map((c) => ({ command: c, description: this.descriptions.get(c) })));
+    const r = await this.#fetch("/rest/v1/rpc/bot_set_commands", { method: "POST", body: { cmds } });
+    return r.ok ? Number(r.data) : 0;
   }
 
   /** معالج لضغطات الأزرار: bot.onButton(ctx => ctx.reply(ctx.data)) */
@@ -254,6 +264,10 @@ export class MajlisBot {
     const cb = await this.#fetch("/rest/v1/bot_callbacks?select=id&order=id.desc&limit=1");
     this.lastCb = Number(cb.data?.[0]?.id ?? 0);
     this.running = true;
+    if (this.descriptions?.size) {
+      const n = await this.setCommands();
+      this.log(n ? `تم نشر ${n} أمر في قائمة التطبيق` : "تعذر نشر الأوامر في التطبيق");
+    }
     await this.printLinkCode();
     this.log(`البوت @${this.me.username} يعمل. الأوامر: ${[...this.commands.keys()].map((c) => "/" + c).join(" ")}`);
     let fails = 0;
