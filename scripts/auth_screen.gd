@@ -39,6 +39,7 @@ func _ready() -> void:
 	var logo_box := CenterContainer.new()
 	logo_box.add_child(UI.logo(260))
 	col.add_child(logo_box)
+	_login_gif(col)
 	col.add_child(_wordmark())
 	var tag := UI.label("تواصل بلا حدود", 30, Color(UI.TEXT, 0.9))
 	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -109,6 +110,45 @@ func _ready() -> void:
 	form.add_child(submit)
 	forgot_btn = UI.button("نسيت كلمة المرور؟", func(): AccountFlow.recover(self), "soft")
 	form.add_child(forgot_btn)
+
+## GIF متحرك لشاشة الدخول: الافتراضي مضمّن، ويمكن للمستخدم تخصيصه بملفه الخاص
+const LOGIN_GIF := "user://login.gif"
+
+func _login_gif(col: VBoxContainer) -> void:
+	var box := CenterContainer.new()
+	var gv := GifView.new()
+	gv.custom_minimum_size = Vector2(220, 220)
+	box.add_child(gv)
+	col.add_child(box)
+	var reload := func():
+		var bytes := FileAccess.get_file_as_bytes(LOGIN_GIF) if FileAccess.file_exists(LOGIN_GIF) else LoginGif.bytes()
+		gv.load_bytes(bytes, 256)
+	reload.call()
+	var cust := UI.button("✨ تخصيص الحركة", func():
+		UI.sheet("حركة شاشة الدخول", [
+			{"text": "اختيار GIF من جهازك", "icon": "image", "cb": func():
+				if not DisplayServer.has_feature(DisplayServer.FEATURE_NATIVE_DIALOG_FILE):
+					UI.toast("غير مدعوم على هذا الجهاز")
+					return
+				DisplayServer.file_dialog_show("اختر GIF", "", "", false, DisplayServer.FILE_DIALOG_MODE_OPEN_FILE,
+					PackedStringArray(["*.gif;GIF;image/gif"]), func(ok: bool, paths: PackedStringArray, _f: int):
+						if not ok or paths.is_empty():
+							return
+						var b := FileAccess.get_file_as_bytes(paths[0])
+						if b.size() < 14 or b.size() > 3 * 1048576 or b.slice(0, 3).get_string_from_ascii() != "GIF":
+							UI.toast("اختر ملف GIF صالحاً (حتى 3MB)")
+							return
+						var w := FileAccess.open(LOGIN_GIF, FileAccess.WRITE)
+						w.store_buffer(b)
+						w.close()
+						reload.call())},
+			{"text": "استعادة الحركة الافتراضية", "icon": "refresh-cw", "cb": func():
+				if FileAccess.file_exists(LOGIN_GIF):
+					DirAccess.remove_absolute(ProjectSettings.globalize_path(LOGIN_GIF))
+				reload.call()}]), "ghost")
+	var cb := CenterContainer.new()
+	cb.add_child(cust)
+	col.add_child(cb)
 
 func _wordmark() -> Control:
 	var c := CenterContainer.new()

@@ -28,6 +28,29 @@ func load_path(path: String) -> void:
 	custom_minimum_size = s * minf(k, 1.6)
 	set_process(frames.size() > 1)
 
+## تشغيل GIF من بايتات محلية (فك الترميز في خيط منفصل)
+func load_bytes(bytes: PackedByteArray, max_side := 256) -> void:
+	var out := [{}]
+	var th := Thread.new()
+	th.start(func(): out[0] = GifDecoder.decode(bytes, max_side, 40))
+	while th.is_alive():
+		await get_tree().process_frame
+		if not is_instance_valid(self):
+			th.wait_to_finish()
+			return
+	th.wait_to_finish()
+	var d: Dictionary = out[0]
+	if d.is_empty() or d.frames.is_empty():
+		return
+	frames = []
+	for im in d.frames:
+		frames.append(ImageTexture.create_from_image(im))
+	delays = d.delays
+	_i = 0
+	texture = frames[0]
+	custom_minimum_size = Vector2(220, 220)
+	set_process(frames.size() > 1)
+
 func _process(d: float) -> void:
 	_t += d
 	var dl: float = delays[_i]

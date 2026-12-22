@@ -239,6 +239,65 @@ func _notification(what: int) -> void:
 		else:
 			get_tree().quit()
 
+## سحب من الحافة لليسار للرجوع: الشاشة تتبع الإصبع ثم تنزلق للخارج أو ترتد
+var _sw_idx := -1
+var _sw_start := Vector2.ZERO
+var _sw_on := false
+var _sw_t0 := 0
+var _sw_busy := false
+
+func _swipe_ok() -> bool:
+	if screen == null or _sw_busy or screen is AuthScreen:
+		return false
+	var rp: String = str(screen.get_script().resource_path) if screen.get_script() != null else ""
+	return not rp.ends_with("home_screen.gd") and not rp.ends_with("ban_screen.gd")
+
+func _input(e: InputEvent) -> void:
+	if not _swipe_ok() and _sw_idx == -1:
+		return
+	var w := get_viewport_rect().size.x
+	if e is InputEventScreenTouch:
+		if e.pressed and _sw_idx == -1 and e.position.x < w * 0.14:
+			_sw_idx = e.index
+			_sw_start = e.position
+			_sw_on = false
+			_sw_t0 = Time.get_ticks_msec()
+		elif not e.pressed and e.index == _sw_idx:
+			var dx: float = e.position.x - _sw_start.x
+			var dt := maxf(0.001, (Time.get_ticks_msec() - _sw_t0) / 1000.0)
+			var was_on := _sw_on
+			_sw_idx = -1
+			_sw_on = false
+			if was_on and screen != null:
+				if dx > w * 0.33 or dx / dt > 1100.0:
+					_swipe_commit(w)
+				else:
+					create_tween().tween_property(screen, "position:x", 0.0, 0.28).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	elif e is InputEventScreenDrag and e.index == _sw_idx and screen != null:
+		var dx: float = e.position.x - _sw_start.x
+		var dy: float = absf(e.position.y - _sw_start.y)
+		if not _sw_on and dx > 20.0 and dx > dy * 1.6:
+			_sw_on = true
+		if _sw_on:
+			screen.position.x = maxf(dx - 20.0, 0.0)
+			get_viewport().set_input_as_handled()
+
+func _swipe_commit(w: float) -> void:
+	_sw_busy = true
+	var s := screen
+	var tw := create_tween()
+	tw.tween_property(s, "position:x", w, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	await tw.finished
+	_sw_busy = false
+	if screen != s:
+		return
+	if s.has_method("back"):
+		s.back()
+		if is_instance_valid(s) and s == screen:
+			s.position.x = 0.0
+	else:
+		go_home()
+
 func show_screen(node: Control) -> void:
 	if notifier != null:
 		notifier.open_conv_id = ""
