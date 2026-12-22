@@ -12,7 +12,8 @@ const PERSONA =
   "بتتكلم مصري قصير ومباشر، جملك قليلة بس تقيلة، " +
   "ومبتشرحش نفسك ومبتقولش انك نموذج لغوي. " +
   "لو حد سألك انت مين، رد بغموض. متستخدمش ايموجي كتير، واحد بالكتير. " +
-  "جاوب على قد السؤال، ولو محتاج شرح اشرح ببساطة.";
+  "جاوب على قد السؤال، ولو محتاج شرح اشرح ببساطة. " +
+  "انت فعلا تقدر ترسم صور وتقرا الصور (النظام بيتولى ده لما حد يطلب رسم)، فمتقولش انك مش قادر تولد صور.";
 
 const NZ = "https://api.nezuko-wa.web.id/api/ai/";
 const tmo = () => AbortSignal.timeout(40_000);
@@ -120,6 +121,14 @@ async function zuneRead(base64: string, question: string): Promise<string | null
   return null;
 }
 
+// يلتقط طلب الرسم بصيغ كثيرة: "ارسم ..." أو "ولّد لي صورة ..." أو "اعمل صورة ..." أو "generate an image of ..."
+function drawPrompt(body: string): string | null {
+  const a = body.match(/^\s*(?:\/imagine|ارسم(?:لي|ي)?|draw|imagine)\s+(.{2,})/is);
+  if (a) return a[1].trim();
+  const b = body.match(/(?:ولّ?د|اعمل|سوّ?ي|صمّ?م|انشئ|أنشئ|اصنع|هات|اعطني|generate|create|make)(?:ي)?(?:\s+لي|لي)?\s+(?:لي\s+)?(?:صورة|صوره|لوحة|رسمة|رسمه|image|picture|photo)\s*(?:عن|لـ|ل|من|of|for|about|:|-)?\s*(.{2,})/is);
+  return b ? b[1].trim() : null;
+}
+
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "method" }, 405);
   const { data: sec } = await admin.from("zune_secret").select("v").eq("k", "hook").maybeSingle();
@@ -151,7 +160,8 @@ Deno.serve(async (req) => {
     if (conv?.kind !== "direct" || !ids.includes(zune.id)) return json({ ok: false });
 
     const say = (text: string) => admin.from("messages").insert({ conversation_id: msg.conversation_id, sender_id: zune.id, body: text, kind: "text" });
-    const isDraw = msg.kind === "text" && /^\s*(ارسم|\/imagine)\s+/.test(msg.body);
+    const drawText = msg.kind === "text" ? drawPrompt(String(msg.body)) : null;
+    const isDraw = drawText !== null;
     const kind = isDraw || msg.kind === "image" ? "image" : "text";
     const since = new Date(Date.now() - 3600_000).toISOString();
     const { count } = await admin.from("ai_usage").select("id", { count: "exact", head: true }).eq("user_id", msg.sender_id).eq("kind", kind).gte("created_at", since);
@@ -159,7 +169,7 @@ Deno.serve(async (req) => {
     await admin.from("ai_usage").insert({ user_id: msg.sender_id, kind });
 
     if (isDraw) {
-      const prompt = msg.body.replace(/^\s*(ارسم|\/imagine)\s+/, "");
+      const prompt = drawText as string;
       const img = await zuneImage(prompt);
       if (!img) { await say("👁️ الصورة مطلعتش."); return json({ ok: true }); }
       const ext = img.type.includes("png") ? "png" : img.type.includes("webp") ? "webp" : "jpg";
