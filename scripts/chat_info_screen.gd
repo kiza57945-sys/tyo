@@ -199,6 +199,8 @@ func _render_actions() -> void:
 		actions_box.add_child(UI.button("رابط الدعوة", _share_invite, "soft", "link"))
 		if k == "group":
 			actions_box.add_child(UI.button("إعدادات المجموعة والصلاحيات", _settings, "soft", "settings"))
+	if k != "channel":
+		actions_box.add_child(UI.button("إحصائيات المحادثة 🔥", _open_stats, "soft", "sparkles"))
 	if k == "channel" and _can_manage():
 		actions_box.add_child(UI.button("رؤى القناة", _open_insights, "gold", "sparkles"))
 	if k == "direct" and Api.is_dev() and str(conv.get("other_id", "")) != "":
@@ -222,6 +224,12 @@ func _render_actions() -> void:
 		actions_box.add_child(_danger("مغادرة", "log-out", func(): UI.confirm("مغادرة «%s»؟" % conv.get("title", ""), "مغادرة", _leave)))
 	if (k != "direct" and my_role == "owner") or Api.is_dev():
 		actions_box.add_child(_danger("حذف نهائياً", "trash-2", func(): UI.confirm("حذف «%s» وكل رسائلها للجميع؟ لا يمكن التراجع." % conv.get("title", ""), "حذف", _delete)))
+
+func _open_stats() -> void:
+	var s := preload("res://scripts/stats_screen.gd").new()
+	s.conv_id = str(conv.id)
+	s.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(s)
 
 func _open_insights() -> void:
 	var s := preload("res://scripts/insights_screen.gd").new()
