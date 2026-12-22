@@ -463,19 +463,6 @@ class PlaneLoader extends Control:
 		var fold := xf * (Vector2(-8, 1) * sc)
 		var bot := xf * (Vector2(-24, 15) * sc)
 		var belly := xf * (Vector2(-14, 7) * sc)
-		# ذيل شريطي يتمايج مع الريح وعليه فيونكات
-		var tail := PackedVector2Array()
-		for ti in 10:
-			var k2 := float(ti) / 9.0
-			tail.append(xf * (Vector2(-18.0 - ti * 9.5, 2.0 + sin(t * 7.0 - ti * 0.85) * 7.0 * k2) * sc))
-		draw_polyline(tail, Color(UI.GOLD, 0.85), 2.2, true)
-		for bi2 in [2, 5, 8]:
-			var bp: Vector2 = tail[bi2]
-			var ba := ang + sin(t * 7.0 - bi2) * 0.5
-			var bv := Vector2.from_angle(ba + PI / 2.0) * 7.0
-			var bc := Color(UI.CYAN, 0.9) if bi2 != 5 else Color(Color.WHITE, 0.9)
-			draw_colored_polygon(PackedVector2Array([bp, bp + bv + Vector2.from_angle(ba) * -5.0, bp + bv * 0.2 + Vector2.from_angle(ba) * -9.0]), bc)
-			draw_colored_polygon(PackedVector2Array([bp, bp - bv + Vector2.from_angle(ba) * -5.0, bp - bv * 0.2 + Vector2.from_angle(ba) * -9.0]), bc)
 		# هالة
 		draw_circle(xf * Vector2(4, 0), 34.0, Color(UI.GOLD, 0.10 + 0.04 * sin(t * 3.0)))
 		draw_colored_polygon(PackedVector2Array([nose, top, fold]), Color("e6f3ff"))
