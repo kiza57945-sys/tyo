@@ -446,6 +446,7 @@ func _notification(what: int) -> void:
 		refresh()
 
 func refresh() -> void:
+	Api.ob_flush_others("")
 	if busy or tab != 0:
 		return
 	busy = true

@@ -32,6 +32,53 @@ func _note_net(ms: float, ok: bool) -> void:
 		net_fails = 0
 	else:
 		net_fails += 1
+	_banner(net_fails >= 2)
+
+# ---------------------------------------------------------------- شريط "بلا اتصال"
+var _bn_layer: CanvasLayer
+var _bn_panel: PanelContainer
+var _bn_on := false
+
+func _banner(off: bool) -> void:
+	if off == _bn_on:
+		return
+	_bn_on = off
+	if _bn_layer == null:
+		_bn_layer = CanvasLayer.new()
+		_bn_layer.layer = 100
+		add_child(_bn_layer)
+		_bn_panel = PanelContainer.new()
+		_bn_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_bn_panel.add_theme_stylebox_override("panel", UI.box(Color(0.12, 0.12, 0.14, 0.92), 18, Color(1, 1, 1, 0.12), 1))
+		var m := MarginContainer.new()
+		for sd in ["left", "right"]:
+			m.add_theme_constant_override("margin_" + sd, 16)
+		for sd in ["top", "bottom"]:
+			m.add_theme_constant_override("margin_" + sd, 6)
+		m.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var l := UI.label("", 20, Color.WHITE)
+		l.name = "L"
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		m.add_child(l)
+		_bn_panel.add_child(m)
+		_bn_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+		_bn_panel.position.y = 52.0
+		_bn_layer.add_child(_bn_panel)
+	var lab: Label = _bn_panel.find_child("L", true, false)
+	if off:
+		lab.text = "📴 لا يوجد اتصال — تعمل بالنسخة المحفوظة"
+		_bn_panel.modulate.a = 1.0
+		_bn_panel.show()
+		_bn_panel.reset_size()
+		_bn_panel.position.x = (get_viewport().get_visible_rect().size.x - _bn_panel.size.x) / 2.0
+	else:
+		lab.text = "✅ عاد الاتصال"
+		_bn_panel.reset_size()
+		_bn_panel.position.x = (get_viewport().get_visible_rect().size.x - _bn_panel.size.x) / 2.0
+		var tw := create_tween()
+		tw.tween_interval(1.4)
+		tw.tween_property(_bn_panel, "modulate:a", 0.0, 0.4)
+		tw.tween_callback(func(): if not _bn_on: _bn_panel.hide())
 
 func _raw(method: int, path: String, body = null, extra := [], with_token := true) -> Dictionary:
 	var http := HTTPRequest.new()
@@ -68,7 +115,120 @@ func call_api(method: int, path: String, body = null, extra := []) -> Dictionary
 	if r.code == 401 and refresh_token != "":
 		if await refresh():
 			r = await _raw(method, path, body, extra)
+	var key := _rc_key(method, path, body)
+	if key != "":
+		if r.ok:
+			_rc_put(key, r.data)
+		elif r.code == 0 or r.code >= 500:
+			var c = _rc_get(key)
+			if c != null:
+				return {"ok": true, "code": 200, "data": c, "stale": true}
 	return r
+
+# ---------------------------------------------------------------- كاش القراءة (يعمل دون إنترنت)
+const RC_DIR := "user://rc"
+const RC_RPC := ["status_feed", "my_communities", "discover_channels", "poll_results", "chat_stats", "channel_insights", "status_viewers", "list_ticks", "my_conversations"]
+var _rc_puts := 0
+
+func _rc_key(method: int, path: String, body) -> String:
+	if path.contains("/auth/") or path.contains("/storage/") or path.contains("/messages?"):
+		return ""
+	if method == HTTPClient.METHOD_GET:
+		return path.md5_text()
+	if method == HTTPClient.METHOD_POST and path.begins_with("/rest/v1/rpc/") and path.substr(13) in RC_RPC:
+		return (path + JSON.stringify(body)).md5_text()
+	return ""
+
+func _rc_put(key: String, data) -> void:
+	var txt := JSON.stringify(data)
+	if txt.length() > 300000:
+		return
+	DirAccess.make_dir_recursive_absolute(RC_DIR)
+	var f := FileAccess.open("%s/%s.json" % [RC_DIR, key], FileAccess.WRITE)
+	if f != null:
+		f.store_string(txt)
+		f.close()
+	_rc_puts += 1
+	if _rc_puts % 40 == 0:
+		_rc_prune()
+
+func _rc_get(key: String):
+	var p := "%s/%s.json" % [RC_DIR, key]
+	if not FileAccess.file_exists(p):
+		return null
+	return JSON.parse_string(FileAccess.get_file_as_string(p))
+
+func _rc_prune() -> void:
+	var files: Array = []
+	for fn in DirAccess.get_files_at(RC_DIR):
+		files.append([FileAccess.get_modified_time(RC_DIR + "/" + fn), fn])
+	if files.size() <= 200:
+		return
+	files.sort()
+	for i in files.size() - 200:
+		DirAccess.remove_absolute(RC_DIR + "/" + files[i][1])
+
+func _rc_clear() -> void:
+	if DirAccess.dir_exists_absolute(RC_DIR):
+		for fn in DirAccess.get_files_at(RC_DIR):
+			DirAccess.remove_absolute(RC_DIR + "/" + fn)
+
+# ---------------------------------------------------------------- صندوق الصادر الدائم (رسائل كُتبت بلا إنترنت)
+const OB_FILE := "user://outbox.json"
+var _ob: Array = []
+var _ob_loaded := false
+var _ob_busy := false
+var open_conv := ""   # المحادثة المفتوحة حالياً (ترسل صندوقها بنفسها)
+
+func _ob_load() -> void:
+	if _ob_loaded:
+		return
+	_ob_loaded = true
+	if FileAccess.file_exists(OB_FILE):
+		var d = JSON.parse_string(FileAccess.get_file_as_string(OB_FILE))
+		if typeof(d) == TYPE_ARRAY:
+			_ob = d
+
+func _ob_save() -> void:
+	var f := FileAccess.open(OB_FILE, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(_ob))
+		f.close()
+
+func ob_add(conv: String, text: String, reply := 0) -> int:
+	_ob_load()
+	var uid := int(Time.get_unix_time_from_system() * 1000.0) % 1000000000 + _ob.size()
+	_ob.append({"uid": uid, "conv": conv, "text": text, "reply": reply})
+	_ob_save()
+	return uid
+
+func ob_done(uid: int) -> void:
+	_ob_load()
+	for i in _ob.size():
+		if int(_ob[i].uid) == uid:
+			_ob.remove_at(i)
+			_ob_save()
+			return
+
+func ob_for(conv: String) -> Array:
+	_ob_load()
+	return _ob.filter(func(e): return str(e.conv) == conv)
+
+## يرسل الرسائل المعلّقة لمحادثات غير مفتوحة (الشاشة المفتوحة ترسل رسائلها بنفسها)
+func ob_flush_others(open_conv := "") -> void:
+	_ob_load()
+	if _ob_busy or _ob.is_empty() or net_fails >= 2:
+		return
+	_ob_busy = true
+	for e in _ob.duplicate():
+		if str(e.conv) == open_conv or str(e.conv) == Api.open_conv:
+			continue
+		var id: int = await send_message(str(e.conv), str(e.text), "text", "", int(e.get("reply", 0)))
+		if id > 0:
+			ob_done(int(e.uid))
+		else:
+			break
+	_ob_busy = false
 
 # ---------------------------------------------------------------- الجلسة
 
@@ -105,6 +265,9 @@ func logout() -> void:
 	BgNotify.stop()
 	DirAccess.remove_absolute("user://convs.json")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(ME_CACHE))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(OB_FILE))
+	_ob.clear()
+	_rc_clear()
 	access = ""
 	refresh_token = ""
 	me = {}

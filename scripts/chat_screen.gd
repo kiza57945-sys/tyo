@@ -62,6 +62,7 @@ var base_win_h := 0
 var kb_works := false
 var focus_t := 0.0
 var ticks := {}
+var ob_restored := false
 var outbox: Array = []   # رسائل بانتظار الإنترنت: {text, node}
 
 func _cache_path() -> String:
@@ -109,6 +110,7 @@ func _load_cache() -> void:
 			loader.queue_free()
 
 func _ready() -> void:
+	Api.open_conv = str(conv.id)
 	trigger_re.compile(ZENO_TRIGGER)
 	var kind := str(conv.get("kind", "direct"))
 	var role := str(conv.get("my_role", "member"))
@@ -596,6 +598,9 @@ func _poll() -> void:
 		return
 	if is_instance_valid(loader):
 		loader.queue_free()
+	if not ob_restored:
+		ob_restored = true
+		_restore_outbox()
 	var now := Time.get_unix_time_from_system()
 	if zeno_until > 0.0 and now > zeno_until:
 		_set_zeno_waiting(false)
@@ -864,6 +869,22 @@ func _render_pin() -> void:
 func _pop_in(node: Control) -> void:
 	Fx.pop(node)
 
+func _exit_tree() -> void:
+	if Api.open_conv == str(conv.id):
+		Api.open_conv = ""
+
+## رسائل كُتبت بلا إنترنت وبقيت محفوظة على الجهاز: نعرضها بشكل باهت ونعيد إرسالها
+func _restore_outbox() -> void:
+	for e in Api.ob_for(str(conv.id)):
+		var temp := {"id": -1, "body": str(e.text), "kind": "text", "sender_id": Api.me.get("id", ""), "profiles": null,
+			"reply_to": int(e.get("reply", 0)) if int(e.get("reply", 0)) > 0 else null, "created_at": Time.get_datetime_string_from_system(true) + "Z"}
+		var node := _bubble(temp)
+		node.modulate = Color(1, 1, 1, 0.45)
+		msgs.add_child(node)
+		outbox.append({"text": str(e.text), "node": node, "uid": int(e.uid)})
+	if not outbox.is_empty():
+		_scroll_bottom()
+
 func _flush_outbox() -> void:
 	var pending := outbox.duplicate()
 	outbox.clear()
@@ -872,6 +893,7 @@ func _flush_outbox() -> void:
 			continue
 		var id: int = await Api.send_message(str(conv.id), o.text)
 		if id > 0:
+			Api.ob_done(int(o.get("uid", -1)))
 			o.node.modulate = Color.WHITE
 			nodes[id] = o.node
 			if _triggers_zeno(o.text):
@@ -986,7 +1008,7 @@ func _send() -> void:
 		_poll()
 	else:
 		node.modulate = Color(1, 1, 1, 0.45)
-		outbox.append({"text": text, "node": node})
+		outbox.append({"text": text, "node": node, "uid": Api.ob_add(str(conv.id), text, rid)})
 		UI.toast("لا يوجد اتصال، أو أنت محظور من هذا المستخدم. ستُعاد المحاولة تلقائياً")
 
 ## يرفع الشاشة فوق لوحة المفاتيح بدل أن تغطي خانة الكتابة
