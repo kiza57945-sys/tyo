@@ -753,12 +753,9 @@ func _build_zeno() -> Control:
 	s.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(s)
-	var go := UI.button("ابدأ المحادثة", func(): _open_zeno(""), "gold", "sparkles")
+	var go := UI.button("ابدأ المحادثة", func(): _open_zune(""), "gold", "sparkles")
 	go.custom_minimum_size.y = 92
 	v.add_child(go)
-	var zu := UI.button("Zeno AI 👁️ — الذكاء الغامض", _open_zune, "soft", "eye")
-	zu.custom_minimum_size.y = 84
-	v.add_child(zu)
 	var bf := UI.button("BotFather — اصنع بوتك الخاص", _open_botfather, "soft", "bot")
 	bf.custom_minimum_size.y = 84
 	v.add_child(bf)
@@ -766,10 +763,13 @@ func _build_zeno() -> Control:
 	v.add_child(h)
 	for ex in ["اشرح لي الذكاء الاصطناعي ببساطة", "/imagine غروب الشمس على الصحراء", "/sticker قطة سعيدة", "اكتب لي رسالة اعتذار مهذبة"]:
 		var e: String = ex
-		var b := UI.button(e, func(): _open_zeno(e), "soft")
+		var b := UI.button(e, func(): _open_zune(e), "soft")
 		b.custom_minimum_size.y = 76
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		v.add_child(b)
+	var bk := UI.button("Zeno AI الاحتياطي ✨ — النسخة الأصلية", func(): _open_zeno(""), "ghost", "sparkles")
+	bk.custom_minimum_size.y = 76
+	v.add_child(bk)
 	var note := UI.label("في أي محادثة أو مجموعة اكتب @zeno أو /imagine أو /sticker ليستجيب Zeno.", 20, UI.MUTED)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(note)
@@ -783,11 +783,12 @@ func _open_botfather() -> void:
 	conv["prefill"] = "/help"
 	open_chat.emit(conv)
 
-func _open_zune() -> void:
+func _open_zune(prefill := "") -> void:
 	var conv: Dictionary = await Api.zune_conversation()
 	if conv.is_empty():
-		UI.toast("تعذر فتح Zeno AI، تأكد من الإنترنت")
+		await _open_zeno(prefill)  # احتياطي تلقائي
 		return
+	conv["prefill"] = prefill
 	open_chat.emit(conv)
 
 func _open_zeno(prefill: String) -> void:

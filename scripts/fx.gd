@@ -9,12 +9,40 @@ static func press(b: Control) -> void:
 			return
 		b.pivot_offset = b.size / 2.0
 		var tw: Tween = b.create_tween()
-		tw.tween_property(b, "scale", Vector2(0.94, 0.94), 0.07).set_ease(Tween.EASE_OUT))
+		tw.tween_property(b, "scale", Vector2(0.95, 0.95), 0.09).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		_ripple(b)
+		if bool(UI.pref("haptic", true)):
+			Input.vibrate_handheld(9))
 	b.button_up.connect(func():
 		if not is_instance_valid(b) or not b.is_inside_tree():
 			return
 		var tw: Tween = b.create_tween()
 		tw.tween_property(b, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT))
+
+## تموّج ناعم يتّسع من نقطة اللمس (يشبه قطرة على سطح ماء) داخل حدود الزر
+static func _ripple(b: Control) -> void:
+	b.clip_contents = true
+	var r := Ripple.new()
+	r.center = b.get_local_mouse_position()
+	r.reach = maxf(b.size.x, b.size.y) * 0.9
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r.set_anchors_preset(Control.PRESET_FULL_RECT)
+	b.add_child(r)
+
+class Ripple extends Control:
+	var center := Vector2.ZERO
+	var reach := 100.0
+	var t := 0.0
+	func _process(d: float) -> void:
+		t += d
+		if t > 0.55:
+			queue_free()
+		queue_redraw()
+	func _draw() -> void:
+		var k := clampf(t / 0.55, 0.0, 1.0)
+		var e := 1.0 - pow(1.0 - k, 3.0)
+		draw_circle(center, reach * e, Color(1, 1, 1, 0.13 * (1.0 - k)))
+		draw_arc(center, reach * e, 0.0, TAU, 48, Color(1, 1, 1, 0.10 * (1.0 - k)), 2.0, true)
 
 ## ظهور بتكبير ونعومة
 static func pop(n: Control, delay := 0.0) -> void:

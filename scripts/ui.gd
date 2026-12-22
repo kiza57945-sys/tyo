@@ -409,6 +409,38 @@ class PlaneLoader extends Control:
 		for st in stars:
 			var tw := 0.35 + 0.65 * (0.5 + 0.5 * sin(t * 2.2 + st[3]))
 			draw_circle(Vector2(st[0] * w, st[1] * sky_h), st[2], Color(Color.WHITE, 0.55 * tw))
+		# قمر بهالة ناعمة
+		var mp := Vector2(w * 0.84, sky_h * 0.2)
+		for i in 4:
+			draw_circle(mp, 30.0 + i * 11.0, Color(1, 0.97, 0.85, 0.05 - i * 0.01))
+		draw_circle(mp, 20.0, Color("f6f0dc"))
+		draw_circle(mp + Vector2(-6, -4), 4.0, Color("e2dac0"))
+		draw_circle(mp + Vector2(7, 5), 3.0, Color("e2dac0"))
+		draw_circle(mp + Vector2(5, -8), 2.2, Color("e9e2c8"))
+		# تلال بعيدة وقريبة تتحرك ببطء
+		for layer in 2:
+			var pts := PackedVector2Array()
+			var base := sky_h + (6.0 if layer == 0 else 20.0)
+			var amp := 14.0 if layer == 0 else 9.0
+			var x := 0.0
+			while x <= w + 24.0:
+				pts.append(Vector2(x, base - amp - sin(x * 0.018 * (1.0 + layer) + t * 0.15 * (layer + 1)) * amp))
+				x += 24.0
+			pts.append(Vector2(w, size.y))
+			pts.append(Vector2(0, size.y))
+			draw_colored_polygon(pts, Color(UI.CARD2 if layer == 0 else UI.CARD, 0.5 + 0.3 * layer))
+		# طيور بعيدة ترفرف
+		for bi in 3:
+			var bx := (fposmod(0.15 + bi * 0.33 + t * 0.018, 1.2) - 0.1) * w
+			var by := sky_h * (0.25 + 0.12 * bi) + sin(t * 0.9 + bi) * 6.0
+			var fl := sin(t * 7.0 + bi * 1.7) * 4.0
+			draw_polyline(PackedVector2Array([Vector2(bx - 8, by - fl), Vector2(bx, by), Vector2(bx + 8, by - fl)]), Color(Color.WHITE, 0.45), 1.6, true)
+		# خطوط ريح سريعة
+		for wi in 7:
+			var wy := sky_h * (0.1 + 0.8 * fposmod(wi * 0.37, 1.0))
+			var wx := (1.1 - fposmod(wi * 0.29 + t * (0.35 + 0.05 * wi), 1.2)) * w
+			var wl := 34.0 + 14.0 * (wi % 3)
+			draw_line(Vector2(wx, wy), Vector2(wx + wl, wy), Color(Color.WHITE, 0.07 + 0.03 * (wi % 2)), 1.5, true)
 		# سحب بطيئة بتأثير عمق
 		for c in clouds:
 			var cx := fposmod(c[0] + t * c[3], 1.2) - 0.1
@@ -439,6 +471,19 @@ class PlaneLoader extends Control:
 		var fold := xf * (Vector2(-8, 1) * sc)
 		var bot := xf * (Vector2(-24, 15) * sc)
 		var belly := xf * (Vector2(-14, 7) * sc)
+		# ذيل شريطي يتمايج مع الريح وعليه فيونكات
+		var tail := PackedVector2Array()
+		for ti in 10:
+			var k2 := float(ti) / 9.0
+			tail.append(xf * (Vector2(-18.0 - ti * 9.5, 2.0 + sin(t * 7.0 - ti * 0.85) * 7.0 * k2) * sc))
+		draw_polyline(tail, Color(UI.GOLD, 0.85), 2.2, true)
+		for bi2 in [2, 5, 8]:
+			var bp: Vector2 = tail[bi2]
+			var ba := ang + sin(t * 7.0 - bi2) * 0.5
+			var bv := Vector2.from_angle(ba + PI / 2.0) * 7.0
+			var bc := Color(UI.CYAN, 0.9) if bi2 != 5 else Color(Color.WHITE, 0.9)
+			draw_colored_polygon(PackedVector2Array([bp, bp + bv + Vector2.from_angle(ba) * -5.0, bp + bv * 0.2 + Vector2.from_angle(ba) * -9.0]), bc)
+			draw_colored_polygon(PackedVector2Array([bp, bp - bv + Vector2.from_angle(ba) * -5.0, bp - bv * 0.2 + Vector2.from_angle(ba) * -9.0]), bc)
 		# هالة
 		draw_circle(xf * Vector2(4, 0), 34.0, Color(UI.GOLD, 0.10 + 0.04 * sin(t * 3.0)))
 		draw_colored_polygon(PackedVector2Array([nose, top, fold]), Color("e6f3ff"))
@@ -446,6 +491,18 @@ class PlaneLoader extends Control:
 		draw_colored_polygon(PackedVector2Array([fold, belly, bot]), UI.GOLD_DARK)
 		draw_polyline(PackedVector2Array([nose, top, fold, bot, nose]), Color(Color.WHITE, 0.9), 2.0, true)
 		draw_line(nose, fold, Color(Color.WHITE, 0.55), 1.5, true)
+		# لمعة الورق وتجاعيد الطيّ
+		draw_colored_polygon(PackedVector2Array([nose, top, xf * (Vector2(8, -9) * sc)]), Color(Color.WHITE, 0.35))
+		draw_line(xf * (Vector2(20, -6) * sc), xf * (Vector2(-14, -13 * flap) * sc), Color(0, 0, 0, 0.10), 1.2, true)
+		draw_line(xf * (Vector2(18, 4) * sc), xf * (Vector2(-16, 11) * sc), Color(0, 0, 0, 0.14), 1.2, true)
+		draw_line(fold, xf * (Vector2(-24, -2) * sc), Color(0, 0, 0, 0.18), 1.4, true)
+		# بريق متطاير حول الطائرة
+		for si in 4:
+			var sa := t * (1.6 + si * 0.4) + si * 1.7
+			var sp := p + Vector2(cos(sa), sin(sa * 1.3)) * (34.0 + si * 5.0)
+			var sk := 0.5 + 0.5 * sin(t * 5.0 + si * 2.0)
+			draw_line(sp + Vector2(-3, 0) * sk, sp + Vector2(3, 0) * sk, Color(Color.WHITE, 0.8 * sk), 1.3)
+			draw_line(sp + Vector2(0, -3) * sk, sp + Vector2(0, 3) * sk, Color(Color.WHITE, 0.8 * sk), 1.3)
 		# نصّ وتلميح ونقاط تقدّم
 		var f: Font = UI.font
 		var y := size.y - 34
