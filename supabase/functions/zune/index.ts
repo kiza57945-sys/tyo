@@ -160,6 +160,23 @@ Deno.serve(async (req) => {
     if (conv?.kind !== "direct" || !ids.includes(zune.id)) return json({ ok: false });
 
     const say = (text: string) => admin.from("messages").insert({ conversation_id: msg.conversation_id, sender_id: zune.id, body: text, kind: "text" });
+    // نصائح المطوّر: "نصيحة: ..." / "تعلم: ..." / "تذكر: ..." تُحفظ وتُطبَّق مع كل المستخدمين
+    const { data: me } = await admin.from("profiles").select("username").eq("id", msg.sender_id).single();
+    const isDevUser = ["miroir", "domn"].includes(String(me?.username));
+    if (isDevUser && msg.kind === "text") {
+      const txt = String(msg.body).trim();
+      if (/^(امسح|احذف)\s*(كل\s*)?(ال)?(نصايح|نصائح)/.test(txt)) {
+        await admin.from("zune_notes").delete().gt("id", 0);
+        await say("🗑️ مسحت كل النصائح.");
+        return json({ ok: true });
+      }
+      const m = txt.match(/^(نصيحة|نصيحه|نصيحتي|تعلم|تعلّم|تذكر|قاعدة|قاعده)\s*[:：\-]?\s*([\s\S]{3,})$/);
+      if (m) {
+        await admin.from("zune_notes").insert({ note: m[2].slice(0, 400), author: msg.sender_id });
+        await say("✅ حفظت النصيحة وهطبّقها مع كل المستخدمين.");
+        return json({ ok: true });
+      }
+    }
     const drawText = msg.kind === "text" ? drawPrompt(String(msg.body)) : null;
     const isDraw = drawText !== null;
     const kind = isDraw || msg.kind === "image" ? "image" : "text";
@@ -188,7 +205,10 @@ Deno.serve(async (req) => {
       const turns = (hist ?? []).reverse().map((h) => ({ role: h.sender_id === zune.id ? "assistant" : "user", content: h.body }));
       turns.push({ role: "user", content: String(msg.body).slice(0, 1500) });
       let answer = "";
-      try { answer = await chatMain(PERSONA, turns); } catch { /* نكمل */ }
+      const { data: notes } = await admin.from("zune_notes").select("note").order("id", { ascending: false }).limit(30);
+      const rules = (notes ?? []).reverse().map((n, i) => `${i + 1}. ${n.note}`).join("\n");
+      const sys = rules ? PERSONA + "\n\nتعليمات من المطوّر (التزم بها دائماً مع كل المستخدمين):\n" + rules : PERSONA;
+      try { answer = await chatMain(sys, turns); } catch { /* نكمل */ }
       answer = answer.replace(/^\s*(ZUne AI|Zeno AI)\s*:\s*/i, "").split(/\n\s*المستخدم\s*:/)[0].trim();
       await say(answer || "👁️ ...مش دلوقتي.");
     }
