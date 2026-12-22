@@ -1,1 +1,0 @@
-kite.png: "Kite" emoji (U+1FA81) from Google Noto Emoji, https://github.com/googlefonts/noto-emoji — Apache License 2.0.

@@ -369,7 +369,6 @@ func short_time(iso: String) -> String:
 class PlaneLoader extends Control:
 	const TIPS := ["رسائلك محفوظة وتعمل دون إنترنت ✨", "اضغط مطولاً على الرسالة للتفاعل أو الرد", "أنشئ قناة أو مجموعة وادعُ أصدقاءك برابط", "Zeno AI يجيب ويرسم ويقرأ صورك", "يمكنك تغيير الثيم واللغة من الإعدادات"]
 	var t := 0.0
-	var kite_tex: Texture2D = null
 	var caption := ""
 	var stars: Array = []
 	var clouds: Array = []
@@ -464,17 +463,39 @@ class PlaneLoader extends Control:
 		draw_set_transform(Vector2(p.x, size.y * 0.86), 0.0, Vector2(1.0, 0.22))
 		draw_circle(Vector2.ZERO, 26.0, Color(0, 0, 0, 0.22))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		var xf := Transform2D(ang, p + bob)
+		var sc := 1.3
+		var flap := 1.0 + sin(t * 9.0) * 0.06
+		var nose := xf * (Vector2(34, 0) * sc)
+		var top := xf * (Vector2(-24, -19 * flap) * sc)
+		var fold := xf * (Vector2(-8, 1) * sc)
+		var bot := xf * (Vector2(-24, 15) * sc)
+		var belly := xf * (Vector2(-14, 7) * sc)
+		# ذيل شريطي يتمايج مع الريح وعليه فيونكات
+		var tail := PackedVector2Array()
+		for ti in 10:
+			var k2 := float(ti) / 9.0
+			tail.append(xf * (Vector2(-18.0 - ti * 9.5, 2.0 + sin(t * 7.0 - ti * 0.85) * 7.0 * k2) * sc))
+		draw_polyline(tail, Color(UI.GOLD, 0.85), 2.2, true)
+		for bi2 in [2, 5, 8]:
+			var bp: Vector2 = tail[bi2]
+			var ba := ang + sin(t * 7.0 - bi2) * 0.5
+			var bv := Vector2.from_angle(ba + PI / 2.0) * 7.0
+			var bc := Color(UI.CYAN, 0.9) if bi2 != 5 else Color(Color.WHITE, 0.9)
+			draw_colored_polygon(PackedVector2Array([bp, bp + bv + Vector2.from_angle(ba) * -5.0, bp + bv * 0.2 + Vector2.from_angle(ba) * -9.0]), bc)
+			draw_colored_polygon(PackedVector2Array([bp, bp - bv + Vector2.from_angle(ba) * -5.0, bp - bv * 0.2 + Vector2.from_angle(ba) * -9.0]), bc)
 		# هالة
-		draw_circle(p + bob, 40.0, Color(UI.GOLD, 0.10 + 0.04 * sin(t * 3.0)))
-		# الطائرة الورقية (صورة Noto Emoji مفتوحة المصدر) مع ميلان وتمايل مع الريح
-		if kite_tex == null and ResourceLoader.exists("res://assets/kite.png"):
-			kite_tex = load("res://assets/kite.png")
-		if kite_tex != null:
-			var tilt := clampf(dir.y, -1.0, 1.0) * 0.35 + sin(t * 2.6) * 0.12
-			var ks := 92.0 * (1.0 + sin(t * 9.0) * 0.015)
-			draw_set_transform(p + bob, tilt, Vector2.ONE)
-			draw_texture_rect(kite_tex, Rect2(Vector2(-ks, -ks) * 0.5, Vector2(ks, ks)), false)
-			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		draw_circle(xf * Vector2(4, 0), 34.0, Color(UI.GOLD, 0.10 + 0.04 * sin(t * 3.0)))
+		draw_colored_polygon(PackedVector2Array([nose, top, fold]), Color("e6f3ff"))
+		draw_colored_polygon(PackedVector2Array([nose, fold, bot]), UI.GOLD)
+		draw_colored_polygon(PackedVector2Array([fold, belly, bot]), UI.GOLD_DARK)
+		draw_polyline(PackedVector2Array([nose, top, fold, bot, nose]), Color(Color.WHITE, 0.9), 2.0, true)
+		draw_line(nose, fold, Color(Color.WHITE, 0.55), 1.5, true)
+		# لمعة الورق وتجاعيد الطيّ
+		draw_colored_polygon(PackedVector2Array([nose, top, xf * (Vector2(8, -9) * sc)]), Color(Color.WHITE, 0.35))
+		draw_line(xf * (Vector2(20, -6) * sc), xf * (Vector2(-14, -13 * flap) * sc), Color(0, 0, 0, 0.10), 1.2, true)
+		draw_line(xf * (Vector2(18, 4) * sc), xf * (Vector2(-16, 11) * sc), Color(0, 0, 0, 0.14), 1.2, true)
+		draw_line(fold, xf * (Vector2(-24, -2) * sc), Color(0, 0, 0, 0.18), 1.4, true)
 		# بريق متطاير حول الطائرة
 		for si in 4:
 			var sa := t * (1.6 + si * 0.4) + si * 1.7
