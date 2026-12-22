@@ -246,9 +246,21 @@ func invite_code(conv: String, reset := false) -> String:
 	return str(d) if d != null else ""
 
 ## انضمام بكود دعوة. يرجع {id,...} أو {} عند الفشل
+var join_pending := false
 func join_by_invite(code: String) -> Dictionary:
-	var d = await rpc_data("join_by_invite", {"code": code})
-	return d if typeof(d) == TYPE_DICTIONARY else {}
+	join_pending = false
+	var r: Dictionary = await call_api(HTTPClient.METHOD_POST, "/rest/v1/rpc/join_by_invite", {"code": code})
+	if not r.ok:
+		join_pending = str(r.data).contains("pending approval")
+		return {}
+	return r.data if typeof(r.data) == TYPE_DICTIONARY else {}
+
+## إعدادات المجموعة الإضافية: {join_approval, history_for_new, review_mode}
+func group_flags(conv: String) -> Dictionary:
+	var r: Dictionary = await call_api(HTTPClient.METHOD_GET, "/rest/v1/conversations?id=eq.%s&select=join_approval,history_for_new,review_mode" % conv)
+	if r.ok and typeof(r.data) == TYPE_ARRAY and r.data.size() > 0:
+		return r.data[0]
+	return {"join_approval": false, "history_for_new": true, "review_mode": false}
 
 ## يرفع صورة مجموعة/قناة ويحفظها. يرجع "" أو رسالة خطأ
 func upload_conv_avatar(conv: String, jpg: PackedByteArray) -> String:

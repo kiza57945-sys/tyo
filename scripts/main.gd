@@ -218,7 +218,7 @@ func _check_deep_link() -> void:
 	UI.confirm("هل تريد الانضمام إلى %s «%s»؟ (%d عضو)" % [what, pv.get("name", ""), int(pv.get("members", 0))], "انضمام", func():
 		var c: Dictionary = await Api.join_by_link(url)
 		if c.is_empty():
-			UI.toast("تعذر الانضمام")
+			UI.toast("تم إرسال طلب الانضمام، بانتظار موافقة المشرف ⏳" if Api.join_pending else "تعذر الانضمام")
 			return
 		go_chat(c), false)
 

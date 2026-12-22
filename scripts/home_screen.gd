@@ -250,7 +250,9 @@ func _join_code() -> void:
 		var code := m.get_string() if m != null else raw
 		var r: Dictionary = await Api.join_by_invite(code)
 		if r.is_empty():
-			UI.toast("كود غير صالح")
+			UI.toast("تم إرسال طلب الانضمام، بانتظار موافقة المشرف ⏳" if Api.join_pending else "كود غير صالح")
+			if Api.join_pending:
+				layer.queue_free()
 			return
 		layer.queue_free()
 		var all: Array = await Api.my_conversations()
@@ -657,7 +659,7 @@ func _build_channels() -> Control:
 func _join_link(edit: LineEdit) -> void:
 	var c: Dictionary = await Api.join_by_link(edit.text)
 	if c.is_empty():
-		UI.toast("رابط غير صالح")
+		UI.toast("تم إرسال طلب الانضمام، بانتظار موافقة المشرف ⏳" if Api.join_pending else "رابط غير صالح")
 		return
 	edit.text = ""
 	open_chat.emit(c)

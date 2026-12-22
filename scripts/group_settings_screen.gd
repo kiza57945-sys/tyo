@@ -5,6 +5,7 @@ signal changed
 
 var conv: Dictionary = {}
 var body: VBoxContainer
+var flags := {"join_approval": false, "history_for_new": true, "review_mode": false}
 
 func _ready() -> void:
 	var bg := ColorRect.new()
@@ -35,6 +36,8 @@ func _ready() -> void:
 	body.add_theme_constant_override("separation", 0)
 	scroll.add_child(body)
 	_render()
+	flags = await Api.group_flags(str(conv.id))
+	_render()
 
 func _lab(v: String) -> String:
 	return "الجميع" if v == "all" else "المشرفون فقط"
@@ -53,8 +56,15 @@ func _render() -> void:
 		c.queue_free()
 	_section("الانضمام إلى المجموعة")
 	_row("user-plus", "إضافة أعضاء جدد", _lab(_pol("add_policy")), func(): _save("add_policy"))
+	_row("shield-check", "يتطلب موافقة المشرف", "مشغّل" if flags.join_approval else "متوقف", func(): _flag("join_approval"))
+	if flags.join_approval:
+		_row("users", "طلبات الانضمام", "عرض الطلبات المعلّقة", _requests)
 	_section("المراسلة")
 	_row("message-square", "إرسال رسائل جديدة", _lab(_pol("send_policy")), func(): _save("send_policy"))
+	_row("send", "إرسال سجل الرسائل", "الأعضاء الجدد يرون الرسائل القديمة" if flags.history_for_new else "الأعضاء الجدد لا يرون القديم", func(): _flag("history_for_new"))
+	_row("shield-check", "الإرسال إلى المشرف للمراجعة", "مشغّل" if flags.review_mode else "متوقف", func(): _flag("review_mode"))
+	if flags.review_mode:
+		_row("eye", "رسائل بانتظار المراجعة", "قبول أو رفض", _review)
 	_row("bell", "الوضع البطيء", _slow_label(int(conv.get("slow_seconds", 0))), _cycle_slow)
 	_section("إدارة المجموعة")
 	_row("pencil", "تعديل إعدادات المجموعة", _lab(_pol("edit_policy")), func(): _save("edit_policy"))
@@ -123,3 +133,47 @@ func _cycle_slow() -> void:
 		changed.emit()
 	else:
 		UI.toast("تعذر التغيير")
+
+func _flag(key: String) -> void:
+	var f := flags.duplicate()
+	f[key] = not bool(f[key])
+	var r: Dictionary = await Api.call_api(HTTPClient.METHOD_POST, "/rest/v1/rpc/set_group_flags", {"conv": str(conv.id), "p_join": f.join_approval, "p_history": f.history_for_new, "p_review": f.review_mode})
+	if r.ok:
+		flags = f
+		_render()
+	else:
+		UI.toast("تعذر الحفظ")
+
+func _requests() -> void:
+	var d = await Api.rpc_data("join_requests_list", {"p_conv": str(conv.id)})
+	if typeof(d) != TYPE_ARRAY or d.is_empty():
+		UI.toast("لا توجد طلبات انضمام")
+		return
+	var items := []
+	for r in d:
+		var uid := str(r.user_id)
+		var nm := str(r.name)
+		items.append({"text": "✓ قبول " + nm, "icon": "check", "cb": func():
+			await Api.rpc_data("join_request_decide", {"p_conv": str(conv.id), "p_user": uid, "p_ok": true})
+			UI.toast("تم قبول " + nm)})
+		items.append({"text": "✕ رفض " + nm, "icon": "x", "cb": func():
+			await Api.rpc_data("join_request_decide", {"p_conv": str(conv.id), "p_user": uid, "p_ok": false})
+			UI.toast("تم الرفض")})
+	UI.sheet("طلبات الانضمام", items)
+
+func _review() -> void:
+	var d = await Api.rpc_data("review_list", {"p_conv": str(conv.id)})
+	if typeof(d) != TYPE_ARRAY or d.is_empty():
+		UI.toast("لا توجد رسائل معلّقة")
+		return
+	var items := []
+	for m in d:
+		var mid := int(m.id)
+		var txt := str(m.body) if str(m.kind) == "text" else "📎 وسائط"
+		items.append({"text": "✓ %s: %s" % [m.name, txt.left(60)], "icon": "check", "cb": func():
+			await Api.rpc_data("review_decide", {"p_msg": mid, "p_ok": true})
+			UI.toast("تمت الموافقة")})
+		items.append({"text": "✕ رفض", "icon": "x", "cb": func():
+			await Api.rpc_data("review_decide", {"p_msg": mid, "p_ok": false})
+			UI.toast("تم الرفض")})
+	UI.sheet("رسائل بانتظار المراجعة", items)
