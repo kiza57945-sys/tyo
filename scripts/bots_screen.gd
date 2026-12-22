@@ -123,6 +123,24 @@ func _bot_row(b: Dictionary) -> Control:
 			return
 		DisplayServer.clipboard_set(c)
 		UI.sheet("كود الربط: %s  (صالح 10 دقائق، تم نسخه)" % c, [{"text": "الشاشة الرئيسية ⋮ ← ربط بوت، ثم أدخل الكود", "icon": "link", "cb": func(): pass}]), "soft", "link")
+	var tp := UI.button("قالب", func():
+		var cur: String = await Api.bot_template(str(b.username))
+		var names := {"xo": "🎮 XO — لعبة ضد البوت", "decor": "✨ زخرفة النصوص", "marid": "🧞 المارد — يخمّن رقمك"}
+		var items := []
+		for k in names.keys():
+			var tkey: String = k
+			items.append({"text": names[k] + ("  ✓" if cur == tkey else ""), "icon": "bot", "cb": func():
+				if await Api.set_bot_template(str(b.username), tkey):
+					UI.toast("يعمل الآن على خادمنا: " + str(names[tkey]))
+				else:
+					UI.toast("تعذر تفعيل القالب")})
+		items.append({"text": "إيقاف القالب (أشغّل بوتي بنفسي)", "icon": "x", "cb": func():
+			if await Api.set_bot_template(str(b.username), null):
+				UI.toast("أُوقف القالب")})
+		UI.sheet("قوالب جاهزة تعمل على خادمنا بلا برمجة", items), "soft", "bot")
+	tp.custom_minimum_size = Vector2(0, 68)
+	tp.add_theme_font_size_override("font_size", 21)
+	row.add_child(tp)
 	lk.custom_minimum_size = Vector2(0, 68)
 	lk.add_theme_font_size_override("font_size", 21)
 	row.add_child(lk)

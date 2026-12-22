@@ -710,10 +710,35 @@ func send_message(conv: String, body: String, kind := "text", media_path := "", 
 	return 0
 
 ## يطلب من Zeno AI الرد على رسالة (الخادم يقرر إن كانت موجهة له). لا ننتظر النتيجة
-func press_button(message_id: int, data: String, in_botfather: bool) -> void:
+## يرجع رقم الرسالة التي حدّثها قالب بوت مستضاف (أو 0)
+func press_button(message_id: int, data: String, in_botfather: bool, hosted := false) -> int:
 	var r: Dictionary = await call_api(HTTPClient.METHOD_POST, "/rest/v1/rpc/press_button", {"mid": message_id, "btn_data": data})
 	if in_botfather and r.ok:
 		await call_api(HTTPClient.METHOD_POST, "/functions/v1/botfather", {"callback_id": int(r.data)})
+	elif hosted and r.ok:
+		var rr: Dictionary = await call_api(HTTPClient.METHOD_POST, "/functions/v1/bot-runner", {"callback_id": int(r.data)})
+		if rr.ok and typeof(rr.data) == TYPE_DICTIONARY:
+			return int(rr.data.get("updated", 0))
+	return 0
+
+## قوالب البوتات المستضافة على الخادم (xo / decor / marid)
+func ask_runner(message_id: int) -> void:
+	await call_api(HTTPClient.METHOD_POST, "/functions/v1/bot-runner", {"message_id": message_id})
+
+func message_by_id(id: int) -> Dictionary:
+	var sel := "id,body,kind,media_path,buttons,reply_to,edited_at,expires_at,created_at,sender_id,profiles(username,display_name,avatar_url,is_bot,verified,role)"
+	var r: Dictionary = await call_api(HTTPClient.METHOD_GET, "/rest/v1/messages?id=eq.%d&select=%s" % [id, sel])
+	if r.ok and typeof(r.data) == TYPE_ARRAY and r.data.size() > 0:
+		return r.data[0]
+	return {}
+
+func set_bot_template(bot: String, tpl) -> bool:
+	var r: Dictionary = await call_api(HTTPClient.METHOD_POST, "/rest/v1/rpc/set_bot_template", {"bot": bot, "tpl": tpl})
+	return r.ok
+
+func bot_template(bot: String) -> String:
+	var r: Dictionary = await call_api(HTTPClient.METHOD_POST, "/rest/v1/rpc/bot_hosting_info", {"bot": bot})
+	return str(r.data) if r.ok and r.data != null else ""
 
 func ask_botfather(message_id: int) -> void:
 	await call_api(HTTPClient.METHOD_POST, "/functions/v1/botfather", {"message_id": message_id})

@@ -1025,6 +1025,8 @@ func _send() -> void:
 				Api.ask_zeno(id)
 		elif str(conv.get("username", "")) == "botfather":
 			Api.ask_botfather(id)
+		elif _hosted_cmd(text):
+			_run_hosted(id)
 		_poll()
 	else:
 		node.modulate = Color(1, 1, 1, 0.45)
@@ -1428,9 +1430,34 @@ func _bubble(m: Dictionary) -> Control:
 		row.add_child(spacer)
 	return row
 
+## هل المحادثة مع بوت عادي (قد يكون مستضافاً بقالب)، أو أمر قالب داخل مجموعة؟
+func _hosted_cmd(text: String) -> bool:
+	var un := str(conv.get("username", ""))
+	if str(conv.get("kind", "direct")) == "direct":
+		return bool(conv.get("is_bot", false)) and un not in ["botfather", "zune_ai", Api.ZENO_USERNAME]
+	return RegEx.create_from_string("^\\s*/(xo|decor|marid|زخرفة|مارد)(\\s|@|$)").search(text) != null
+
+func _run_hosted(id: int) -> void:
+	await Api.ask_runner(id)
+	await get_tree().create_timer(0.4).timeout
+	if is_inside_tree():
+		_poll()
+
+func _refresh_msg(id: int) -> void:
+	var m: Dictionary = await Api.message_by_id(id)
+	if m.is_empty() or not is_inside_tree():
+		return
+	msg_data[id] = m
+	_rebuild(id)
+
 func _press(mid: int, data: String) -> void:
-	UI.toast("تم")
-	Api.press_button(mid, data, str(conv.get("username", "")) == "botfather")
+	var un := str(conv.get("username", ""))
+	var hosted := bool(conv.get("is_bot", false)) and un not in ["botfather", "zune_ai", Api.ZENO_USERNAME]
+	if not hosted:
+		UI.toast("تم")
+	var upd: int = await Api.press_button(mid, data, un == "botfather", hosted)
+	if upd > 0:
+		_refresh_msg(upd)
 
 func _buttons_view(m: Dictionary) -> Control:
 	var col := VBoxContainer.new()
