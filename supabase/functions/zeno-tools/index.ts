@@ -12,7 +12,7 @@ async function nezuko(messages: Msg[]): Promise<string> {
   const system = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n");
   const turns = messages.filter((m) => m.role !== "system");
   const r = await fetch("https://api.nezuko-wa.web.id/api/ai/chat", {
-    method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(45_000),
+    method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(17_000),
     body: JSON.stringify({ system, messages: turns, temperature: 0.4, max_tokens: 700 }),
   });
   const j = await r.json();
@@ -24,7 +24,7 @@ async function nezuko(messages: Msg[]): Promise<string> {
 async function chat(base: string, key: string | undefined, model: string, messages: Msg[]): Promise<string> {
   const r = await fetch(base + "/chat/completions", {
     method: "POST", headers: { "Content-Type": "application/json", ...(key ? { Authorization: `Bearer ${key}` } : {}) },
-    body: JSON.stringify({ model, messages, max_tokens: 700, temperature: 0.4 }), signal: AbortSignal.timeout(45_000),
+    body: JSON.stringify({ model, messages, max_tokens: 700, temperature: 0.4 }), signal: AbortSignal.timeout(17_000),
   });
   if (!r.ok) throw new Error(`text ${r.status}`);
   const t = (await r.json())?.choices?.[0]?.message?.content;
@@ -32,13 +32,11 @@ async function chat(base: string, key: string | undefined, model: string, messag
   return String(t).replace(/<think>[\s\S]*?<\/think>/g, "").trim();
 }
 async function ai(messages: Msg[]): Promise<string> {
-  const chain: (() => Promise<string>)[] = [() => nezuko(messages)];
+  // نسابق المزوّدين معاً ونأخذ أسرع جواب (التطبيق ينتظر 20 ثانية فقط)
+  const fs: Promise<string>[] = [nezuko(messages), chat("https://oai.endpoints.kepler.ai.cloud.ovh.net/v1", undefined, "Meta-Llama-3_3-70B-Instruct", messages)];
   const g = Deno.env.get("GROQ_API_KEY");
-  if (g) chain.push(() => chat("https://api.groq.com/openai/v1", g, Deno.env.get("GROQ_MODEL") ?? "llama-3.3-70b-versatile", messages));
-  chain.push(() => chat("https://oai.endpoints.kepler.ai.cloud.ovh.net/v1", undefined, "Meta-Llama-3_3-70B-Instruct", messages));
-  let last: unknown = new Error("none");
-  for (const f of chain) { try { return await f(); } catch (e) { last = e; } }
-  throw last;
+  if (g) fs.push(chat("https://api.groq.com/openai/v1", g, Deno.env.get("GROQ_MODEL") ?? "llama-3.3-70b-versatile", messages));
+  return await Promise.any(fs);
 }
 
 Deno.serve(async (req) => {
