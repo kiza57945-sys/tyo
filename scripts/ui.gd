@@ -31,8 +31,9 @@ const THEMES := {
 	"violet": {"BG": "140a28", "BG2": "2a1457", "PANEL": "1c0f36", "CARD": "281447", "CARD2": "3a1b60", "LINE": "4a216a", "GOLD": "9b5cff", "GOLD_DARK": "7a3fe0", "CYAN": "d46cf5"},
 	"emerald": {"BG": "07180f", "BG2": "0b3a24", "PANEL": "0e2418", "CARD": "12331f", "CARD2": "1a4a2e", "LINE": "1f5a38", "GOLD": "22c55e", "GOLD_DARK": "15a047", "CYAN": "2dd4bf"},
 	"sunset": {"BG": "1c0d08", "BG2": "4a1d0c", "PANEL": "2a140c", "CARD": "3a1c10", "CARD2": "522917", "LINE": "663219", "GOLD": "ff7a2f", "GOLD_DARK": "e05f16", "CYAN": "ffb020"},
+	"rose": {"BG": "1c0a14", "BG2": "4a0f2e", "PANEL": "2a0f1f", "CARD": "3a1429", "CARD2": "521c3a", "LINE": "6a2548", "GOLD": "f0508c", "GOLD_DARK": "d03070", "CYAN": "ff8fb8"},
 	"amoled": {"BG": "000000", "BG2": "0a0a12", "PANEL": "0b0b10", "CARD": "14141c", "CARD2": "1e1e2a", "LINE": "2a2a3a", "GOLD": "2f8cff", "GOLD_DARK": "1d6fd6", "CYAN": "27c4f5"}}
-const THEME_NAMES := {"ocean": "أزرق المحيط", "violet": "بنفسجي", "emerald": "زمردي", "sunset": "غروب", "amoled": "أسود AMOLED"}
+const THEME_NAMES := {"ocean": "أزرق المحيط", "violet": "بنفسجي", "emerald": "زمردي", "sunset": "غروب", "rose": "وردي", "amoled": "أسود AMOLED"}
 const PREFS := "user://prefs.cfg"
 
 func pref(key: String, default = null):
@@ -446,15 +447,6 @@ class PlaneLoader extends Control:
 			var cx := fposmod(c[0] + t * c[3], 1.2) - 0.1
 			_cloud(Vector2(cx * w, c[1] * sky_h), c[2], 0.35 * c[2])
 		var u := fposmod(t * 0.4, 1.0)
-		# أثر متوهّج يتلاشى
-		for i in 30:
-			var k := u - 0.011 * (i + 3)
-			if k < 0.0:
-				continue
-			var a := 1.0 - float(i) / 30.0
-			var pp := _pt(k)
-			draw_circle(pp, 7.0 * a + 1.0, Color(UI.CYAN, 0.10 * a))
-			draw_circle(pp, 3.0 * a + 0.8, Color(UI.CYAN if i % 3 else Color.WHITE, 0.6 * a * (1.0 if i % 2 == 0 else 0.4)))
 		var p := _pt(u)
 		var dir := (_pt(minf(u + 0.01, 1.2)) - _pt(u - 0.01)).normalized()
 		var ang := dir.angle() + sin(t * 6.0) * 0.07

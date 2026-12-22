@@ -16,8 +16,9 @@ static func press(b: Control) -> void:
 	b.button_up.connect(func():
 		if not is_instance_valid(b) or not b.is_inside_tree():
 			return
-		var tw: Tween = b.create_tween()
-		tw.tween_property(b, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT))
+		var tw: Tween = b.create_tween().set_parallel(true)
+		tw.tween_property(b, "scale", Vector2.ONE, 0.34).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+		tw.tween_property(b, "modulate", Color.WHITE, 0.2))
 
 ## تموّج ناعم يتّسع من نقطة اللمس (يشبه قطرة على سطح ماء) داخل حدود الزر
 static func _ripple(b: Control) -> void:

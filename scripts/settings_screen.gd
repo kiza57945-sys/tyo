@@ -137,14 +137,10 @@ func _pick_bg() -> void:
 	bg_photo.pick()
 
 func _theme_menu() -> void:
-	var items := []
-	var cur := str(UI.pref("theme", "ocean"))
-	for k in UI.THEME_NAMES.keys():
-		var key: String = k
-		items.append({"text": UI.THEME_NAMES[k] + ("  ✓" if key == cur else ""), "icon": "palette", "cb": func():
-			UI.apply_theme(key)
-			get_tree().reload_current_scene()})
-	UI.sheet("اختر الثيم", items)
+	var tp := preload("res://scripts/theme_picker.gd").new()
+	tp.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tp.z_index = 160
+	add_child(tp)
 
 func _notif() -> void:
 	var snd := bool(UI.pref("sound", true))
