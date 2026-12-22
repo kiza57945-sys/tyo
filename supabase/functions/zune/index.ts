@@ -49,6 +49,7 @@ async function chatOne(base: string, key: string | undefined, model: string, sys
 }
 async function chatMain(system: string, turns: { role: string; content: string }[]): Promise<string> {
   const chain = [
+    () => chatNezuko(system, turns),
     () => chatOne("https://oai.endpoints.kepler.ai.cloud.ovh.net/v1", undefined, "Meta-Llama-3_3-70B-Instruct", system, turns),
     () => chatOne("https://text.pollinations.ai/openai", Deno.env.get("ZENO_API_KEY"), "openai-fast", system, turns),
   ];
@@ -57,44 +58,46 @@ async function chatMain(system: string, turns: { role: string; content: string }
   throw last;
 }
 
-// احتياطي: أسرع رد من APIs مجانية أخرى
-function askAI(message: string): Promise<string> {
-  const post = (u: string, body: unknown) =>
-    fetch(u, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: tmo() });
-  const tries = [
-    fetch(NZ + "fast-chat?prompt=" + encodeURIComponent(message) + "&q=" + encodeURIComponent(message), { signal: tmo() }),
-    post("https://api.apigeminifree.com/v1/chat/completions", { model: "free-ai", messages: [{ role: "user", content: message }] }),
-    post(NZ + "gemini-chat", { message, prompt: message }),
-  ].map((p) => p.then(async (r) => {
-    const text = pickText(await readBody(r));
-    if (text.length < 2 || /error|failed|invalid|prompt|not found|يرجى|توفير|خطأ/i.test(text.slice(0, 80))) throw new Error("empty");
-    return text;
-  }));
-  return Promise.any(tries);
+// المزوّد الأول: Nezuko /api/ai/chat (يدعم system وذاكرة messages)
+async function chatNezuko(system: string, turns: { role: string; content: string }[]): Promise<string> {
+  const r = await fetch(NZ + "chat", {
+    method: "POST", headers: { "Content-Type": "application/json" }, signal: tmo(),
+    body: JSON.stringify({ system, messages: turns, temperature: 0.8, max_tokens: 500 }),
+  });
+  const j = await r.json();
+  const t = String(j?.reply ?? "").trim();
+  if (!r.ok || !j?.success || t.length < 2) throw new Error("empty");
+  return t;
 }
 
-async function imageFrom(r: Response): Promise<Uint8Array | null> {
+type Img = { bytes: Uint8Array; type: string };
+async function imageFrom(r: Response): Promise<Img | null> {
   if (!r.ok) return null;
-  const buf = new Uint8Array(await r.arrayBuffer());
-  if (buf.byteLength < 10000) return null;
-  if (buf[0] !== 0x7b) return buf; // ليست JSON
-  const found: string[] = [];
-  const walk = (v: unknown) => {
-    if (typeof v === "string" && v.startsWith("http")) found.push(v);
-    else if (v && typeof v === "object") Object.values(v as Record<string, unknown>).forEach(walk);
-  };
-  try { walk(JSON.parse(new TextDecoder().decode(buf))); } catch { return null; }
-  const img = found.find((u) => /\.jpg|\.png|\.webp|image/i.test(u));
-  if (!img) return null;
-  const res = await fetch(img, { signal: tmo() });
-  const b = new Uint8Array(await res.arrayBuffer());
-  return res.ok && b.byteLength > 10000 ? b : null;
+  const ct = (r.headers.get("content-type") ?? "").split(";")[0];
+  if (ct.startsWith("image/")) {
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    return bytes.byteLength > 5000 ? { bytes, type: ct } : null;
+  }
+  try {
+    const j = await r.json();
+    const first = (j?.images ?? [])[0] ?? j?.image ?? j?.url;
+    if (typeof first !== "string") return null;
+    const m = first.match(/^data:(image\/[a-z+]+);base64,(.+)$/);
+    if (m) return { bytes: Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0)), type: m[1] };
+    if (first.startsWith("http")) {
+      const rr = await fetch(first, { signal: tmo() });
+      const t = (rr.headers.get("content-type") ?? "image/jpeg").split(";")[0];
+      const bytes = new Uint8Array(await rr.arrayBuffer());
+      return rr.ok && bytes.byteLength > 5000 ? { bytes, type: t } : null;
+    }
+  } catch (_) { /* لا صورة */ }
+  return null;
 }
 
-async function zuneImage(prompt: string): Promise<Uint8Array | null> {
+async function zuneImage(prompt: string): Promise<Img | null> {
   const q = encodeURIComponent(prompt);
-  for (const u of ["image-gen?prompt=", "flux?prompt=", "text2img?prompt=", "ai-image?prompt=", "image?q="]) {
-    try { const img = await imageFrom(await fetch(NZ + u + q, { signal: tmo() })); if (img) return img; } catch (_) { /* التالي */ }
+  for (const u of ["aiimg/monte-ai-generate-image?prompt=", "aiimg/nanobanana-Create-images?prompt=", "aiimg/fulx-img-create-v1?aspect=1:1&prompt="]) {
+    try { const img = await imageFrom(await fetch(NZ.replace("/ai/", "/") + u + q, { signal: AbortSignal.timeout(70_000) })); if (img) return img; } catch (_) { /* التالي */ }
   }
   return null;
 }
@@ -106,7 +109,7 @@ function b64(u8: Uint8Array): string {
 
 async function zuneRead(base64: string, question: string): Promise<string | null> {
   const q = question || "اقرا النص اللي في الصورة دي واكتبه زي ما هو، ولو مفيش نص اوصف الصورة";
-  const bodies = [{ message: q, image: base64 }, { prompt: q, imageUrl: "data:image/jpeg;base64," + base64 }];
+  const bodies = [{ prompt: q, image: base64 }, { prompt: q, image: "data:image/jpeg;base64," + base64 }];
   for (const b of bodies) {
     try {
       const r = await fetch(NZ + "gemini-chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b), signal: tmo() });
@@ -159,8 +162,9 @@ Deno.serve(async (req) => {
       const prompt = msg.body.replace(/^\s*(ارسم|\/imagine)\s+/, "");
       const img = await zuneImage(prompt);
       if (!img) { await say("👁️ الصورة مطلعتش."); return json({ ok: true }); }
-      const path = `${msg.conversation_id}/zune-${Date.now()}.jpg`;
-      const up = await admin.storage.from("chat-media").upload(path, img, { contentType: "image/jpeg" });
+      const ext = img.type.includes("png") ? "png" : img.type.includes("webp") ? "webp" : "jpg";
+      const path = `${msg.conversation_id}/zune-${Date.now()}.${ext}`;
+      const up = await admin.storage.from("chat-media").upload(path, img.bytes, { contentType: img.type });
       if (up.error) throw up.error;
       await admin.from("messages").insert({ conversation_id: msg.conversation_id, sender_id: zune.id, body: prompt.slice(0, 200), kind: "image", media_path: path });
     } else if (msg.kind === "image") {
@@ -174,12 +178,8 @@ Deno.serve(async (req) => {
       const turns = (hist ?? []).reverse().map((h) => ({ role: h.sender_id === zune.id ? "assistant" : "user", content: h.body }));
       turns.push({ role: "user", content: String(msg.body).slice(0, 1500) });
       let answer = "";
-      try { answer = await chatMain(PERSONA, turns); }
-      catch {
-        const lines = turns.slice(0, -1).map((t) => `${t.role === "assistant" ? "ZUne AI" : "المستخدم"}: ${t.content}`).join("\n");
-        const prompt = PERSONA + "\n\n" + (lines ? "كلامنا اللي فات:\n" + lines + "\n\n" : "") + `المستخدم: ${msg.body}\nZUne AI:`;
-        try { answer = (await askAI(prompt)).replace(/^ZUne AI:\s*/i, "").trim(); } catch { /* نكمل */ }
-      }
+      try { answer = await chatMain(PERSONA, turns); } catch { /* نكمل */ }
+      answer = answer.replace(/^\s*(ZUne AI|Zeno AI)\s*:\s*/i, "").split(/\n\s*المستخدم\s*:/)[0].trim();
       await say(answer || "👁️ ...مش دلوقتي.");
     }
     return json({ ok: true });

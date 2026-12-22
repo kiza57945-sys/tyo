@@ -184,7 +184,7 @@ func _subtitle() -> String:
 		return "قناة · %d مشترك" % int(conv.get("members", 0)) if int(conv.get("members", 0)) > 0 else "قناة"
 	if kind == "group":
 		return "مجموعة · %d عضو" % int(conv.get("members", 0)) if int(conv.get("members", 0)) > 0 else "مجموعة"
-	if str(conv.get("username", "")) == Api.ZENO_USERNAME:
+	if str(conv.get("username", "")) == Api.ZENO_USERNAME or _is_zune():
 		return "مساعد ذكي · يجيب ويولّد الصور"
 	if bool(conv.get("is_bot", false)):
 		return "بوت"
@@ -619,7 +619,7 @@ func show_messages(fresh: Array, animate := true) -> void:
 		if nodes.has(int(m.id)):
 			continue  # أُضيفت فوراً عند الإرسال
 		var prof = m.get("profiles", null)
-		if prof != null and str(prof.get("username", "")) == Api.ZENO_USERNAME:
+		if prof != null and (str(prof.get("username", "")) == Api.ZENO_USERNAME or str(prof.get("username", "")) == "zune_ai"):
 			_set_zeno_waiting(false)
 		var node := _bubble(m)
 		nodes[int(m.id)] = node
@@ -875,8 +875,9 @@ func _flush_outbox() -> void:
 			o.node.modulate = Color.WHITE
 			nodes[id] = o.node
 			if _triggers_zeno(o.text):
-				_set_zeno_waiting(true)
-				Api.ask_zeno(id)
+				_set_zeno_waiting(true, o.text)
+				if not _is_zune():
+					Api.ask_zeno(id)
 		else:
 			outbox.append(o)
 			break
@@ -914,7 +915,7 @@ func _set_zeno_waiting(on: bool) -> void:
 # ---------------------------------------------------------------- الإرسال
 
 func _triggers_zeno(text: String) -> bool:
-	if str(conv.get("username", "")) == Api.ZENO_USERNAME and str(conv.get("kind", "direct")) == "direct":
+	if (str(conv.get("username", "")) == Api.ZENO_USERNAME or _is_zune()) and str(conv.get("kind", "direct")) == "direct":
 		return true
 	return trigger_re.search(text) != null
 
@@ -975,6 +976,10 @@ func _send() -> void:
 func _process(d: float) -> void:
 	if col_root == null:
 		return
+	if zeno_label != null and zeno_label.visible:
+		var tt := Time.get_ticks_msec() / 1000.0
+		zeno_label.text = "  " + wait_base + ".".repeat(1 + int(tt * 2.5) % 3)
+		zeno_label.modulate.a = 0.65 + 0.35 * sin(tt * 4.0)
 	var kb := DisplayServer.virtual_keyboard_get_height()
 	var win := DisplayServer.window_get_size()
 	var target := float(kb) * size.y / float(win.y) if kb > 0 and win.y > 0 else 0.0
