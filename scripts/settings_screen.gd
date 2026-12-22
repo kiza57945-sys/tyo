@@ -60,7 +60,7 @@ func _ready() -> void:
 	if Api.is_dev():
 		_row(list, "shield-check", "لوحة المطوّر", "الحسابات والبلاغات والتحديثات", func(): open_dev.emit())
 	_row(list, "file-text", "الحقوق", "الشروط والخصوصية والإبلاغ", func(): open_legal.emit())
-	_row(list, "info", "المساعدة والتحديث", "الإصدار %d · التحقق من التحديث" % Api.app_code(), _help)
+	_row(list, "info", "المساعدة والتحديث", "ZenoChat 1.0.0 (بناء %d) · التحقق من التحديث" % Api.app_code(), _help)
 
 func _row(list: VBoxContainer, icon_name: String, title: String, sub: String, cb: Callable) -> void:
 	var b := Button.new()

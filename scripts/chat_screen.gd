@@ -413,6 +413,26 @@ func _save_sticker(path: String) -> void:
 var st_photo: Node
 var st_sound := false
 
+## يرفع ملف البوت الجاهز (my_bot.mjs) إلى المحادثة
+func _send_bot_file(bt: Dictionary) -> void:
+	if sending:
+		return
+	sending = true
+	UI.toast("جارٍ تجهيز الملف…")
+	var bytes: PackedByteArray = BotTemplate.make(str(bt.username), str(bt.token)).to_utf8_buffer()
+	var up: String = await Api.upload_file(str(conv.id), bytes, "txt")
+	var id := 0
+	if up != "" and not up.begins_with("!"):
+		id = await Api.send_message(str(conv.id), "my_bot.mjs", "file", up)
+	sending = false
+	if not is_inside_tree():
+		return
+	if id > 0:
+		UI.toast("📄 أُرسل الملف. حمّله وشغّله (الشرح بداخله)")
+		_poll()
+	else:
+		UI.toast("تعذر إنشاء الملف")
+
 func _pick_gif() -> void:
 	if not DisplayServer.has_feature(DisplayServer.FEATURE_NATIVE_DIALOG_FILE):
 		UI.toast("اختيار الملفات غير مدعوم على هذا الجهاز")
@@ -1386,6 +1406,14 @@ func _bubble(m: Dictionary) -> Control:
 		wrap.add_child(content)
 		wrap.add_child(_buttons_view(m))
 		content = wrap
+	# رسالة BotFather فيها مفتاح بوت: زر لإنشاء ملف بوت جاهز بالشرح
+	var bt: Dictionary = BotTemplate.parse(str(m.get("body", ""))) if (not mine and prof != null and str(prof.get("username", "")) == "botfather") else {}
+	if not bt.is_empty():
+		var w2 := VBoxContainer.new()
+		w2.add_theme_constant_override("separation", 8)
+		w2.add_child(content)
+		w2.add_child(UI.button("📄 إنشاء ملف البوت (جاهز + شرح)", func(): _send_bot_file(bt), "soft"))
+		content = w2
 
 	# LTR: رسائلي على اليمين وغيري على اليسار
 	if mine:
