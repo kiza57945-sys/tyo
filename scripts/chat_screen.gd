@@ -904,7 +904,23 @@ func _set_shimmer(on: bool) -> void:
 			row.queue_free()
 		shimmer_node = null
 
-func _set_zeno_waiting(on: bool) -> void:
+var wait_base := "Zeno AI يكتب"
+
+func _is_zune() -> bool:
+	return str(conv.get("username", "")) == "zune_ai"
+
+func _wait_text_for(text: String) -> String:
+	var t := text.strip_edges()
+	if t.begins_with("ارسم") or t.begins_with("/imagine"):
+		return "🎨 Zeno AI يرسم صورتك"
+	if t.begins_with("/sticker"):
+		return "Zeno AI يصنع الملصق"
+	return "Zeno AI يكتب"
+
+func _set_zeno_waiting(on: bool, text := "") -> void:
+	if on and text != "":
+		wait_base = _wait_text_for(text)
+		zeno_img = RegEx.create_from_string("^\\s*/?(imagine|ارسم|صورة|sticker|ملصق)\\s").search(text) != null
 	_set_shimmer(on and zeno_img)
 	zeno_until = Time.get_unix_time_from_system() + 150.0 if on else 0.0
 	if on:
@@ -961,9 +977,9 @@ func _send() -> void:
 			msg_data[id] = temp
 			_rebuild(id)
 		if _triggers_zeno(text):
-			zeno_img = RegEx.create_from_string("^\\s*/?(imagine|ارسم|صورة|sticker|ملصق)\\s").search(text) != null
-			_set_zeno_waiting(true)
-			Api.ask_zeno(id)
+			_set_zeno_waiting(true, text)
+			if not _is_zune():
+				Api.ask_zeno(id)
 		elif str(conv.get("username", "")) == "botfather":
 			Api.ask_botfather(id)
 		_poll()
