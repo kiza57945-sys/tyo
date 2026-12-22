@@ -108,25 +108,10 @@ func _pol(key: String) -> String:
 	return str(conv.get(key, "admins" if key != "send_policy" else "all"))
 
 func _settings() -> void:
-	var lab := func(v: String) -> String: return "الجميع" if v == "all" else "المشرفون فقط"
-	var flip := func(v: String) -> String: return "admins" if v == "all" else "all"
-	var cid := str(conv.id)
-	var s := _pol("send_policy")
-	var e := _pol("edit_policy")
-	var a := _pol("add_policy")
-	var save := func(ns: String, ne: String, na: String):
-		if await Api.set_group_settings(cid, ns, ne, na):
-			conv["send_policy"] = ns
-			conv["edit_policy"] = ne
-			conv["add_policy"] = na
-			_settings()
-		else:
-			UI.toast("تعذر الحفظ")
-	UI.sheet("اضغط على أي خيار لتبديله", [
-		{"text": "إرسال الرسائل: " + lab.call(s), "icon": "message-square", "cb": func(): save.call(flip.call(s), e, a)},
-		{"text": "تعديل إعدادات المجموعة: " + lab.call(e), "icon": "pencil", "cb": func(): save.call(s, flip.call(e), a)},
-		{"text": "إضافة أعضاء: " + lab.call(a), "icon": "user-plus", "cb": func(): save.call(s, e, flip.call(a))},
-		{"text": "الوضع البطيء: " + _slow_label(int(conv.get("slow_seconds", 0))), "icon": "bell", "cb": _cycle_slow}])
+	var g := preload("res://scripts/group_settings_screen.gd").new()
+	g.conv = conv
+	g.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(g)
 
 func _slow_label(s: int) -> String:
 	return "متوقف" if s == 0 else ("%d ثانية" % s if s < 60 else "%d دقيقة" % (s / 60))
