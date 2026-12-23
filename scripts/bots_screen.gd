@@ -2,6 +2,8 @@ extends Control
 ## بوتاتي: إنشاء بوت وتوليد مفتاحه ونسخه. المفتاح يظهر مرة واحدة فقط.
 
 signal closed
+signal open_chat(conv: Dictionary)
+var _opening := false
 
 var list: VBoxContainer
 var user_edit: LineEdit
@@ -83,10 +85,30 @@ func back() -> void:
 	closed.emit()
 
 func _reload() -> void:
+	var cached: Array = Api.cached_bots()
+	if not cached.is_empty():
+		show_bots(cached)
+	else:
+		list.add_child(UI.label("جارٍ التحميل…", 22, UI.MUTED))
 	var bots: Array = await Api.my_bots()
 	if not is_inside_tree():
 		return
+	if bots.is_empty() and not cached.is_empty():
+		UI.toast("الشبكة ضعيفة — تُعرض نسخة محفوظة")
+		return
+	Api.save_bots_cache(bots)
 	show_bots(bots)
+
+func _open_bot(b: Dictionary) -> void:
+	if _opening:
+		return
+	_opening = true
+	var conv: Dictionary = await Api.bot_conversation(b)
+	_opening = false
+	if conv.is_empty():
+		UI.toast("تعذر فتح المحادثة، تحقق من الشبكة")
+		return
+	open_chat.emit(conv)
 
 func show_bots(bots: Array) -> void:
 	for c in list.get_children():
@@ -112,6 +134,21 @@ func _bot_row(b: Dictionary) -> Control:
 	text.add_child(UI.label(str(b.display_name), 25, UI.TEXT))
 	text.add_child(UI.label("@" + str(b.username), 20, UI.MUTED))
 	row.add_child(text)
+	var tpl: String = str(b.get("hosted_template", "")) if b.get("hosted_template") != null else ""
+	if tpl != "":
+		text.add_child(UI.label("⚙️ يعمل على خادمنا: " + tpl, 17, UI.CYAN))
+	text.add_child(UI.label("اضغط للمراسلة 💬", 17, UI.MUTED))
+	panel.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and not ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			_open_bot(b)
+		elif ev is InputEventScreenTouch and not ev.pressed:
+			_open_bot(b))
+	var cp := UI.button("نسخ المعرّف", func():
+		DisplayServer.clipboard_set("@" + str(b.username))
+		UI.toast("تم نسخ @" + str(b.username)), "soft", "link")
+	cp.custom_minimum_size = Vector2(0, 68)
+	cp.add_theme_font_size_override("font_size", 21)
+	row.add_child(cp)
 	var key := UI.button("مفتاح جديد", func(): _reset(b), "soft", "key-round")
 	key.custom_minimum_size = Vector2(0, 68)
 	key.add_theme_font_size_override("font_size", 21)

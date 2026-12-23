@@ -7,6 +7,7 @@ const EMAIL_DOMAIN := "@users.majlis.app"
 const SESSION_FILE := "user://session.cfg"
 const ME_CACHE := "user://me.json"
 const PROFILE_FIELDS := "id,username,display_name,avatar_url,is_bot,verified,role,bio,banned"
+const BOT_FIELDS := "id,username,display_name,avatar_url,is_bot,verified,role,bio,banned,hosted_template"
 const ZENO_USERNAME := "zeno_ai"
 
 var access := ""
@@ -647,6 +648,29 @@ func zune_conversation() -> Dictionary:
 		"other_id": zid, "my_role": "member", "members": 2}
 
 ## محادثتي مع BotFather (صانع البوتات)
+## محادثة مباشرة مع بوت أملكه (من شاشة بوتاتي)
+func bot_conversation(b: Dictionary) -> Dictionary:
+	var cid := await start_direct(str(b.get("id", "")))
+	if cid == "":
+		return {}
+	return {"id": cid, "kind": "direct", "is_group": false, "title": str(b.get("display_name", "")),
+		"display_name": str(b.get("display_name", "")), "username": str(b.get("username", "")),
+		"avatar_url": b.get("avatar_url"), "is_bot": true, "verified": bool(b.get("verified", false)),
+		"role": "user", "other_id": str(b.get("id", "")), "my_role": "member", "members": 2}
+
+## قائمة بوتاتي المخزّنة محلياً (تظهر فوراً مع النت الضعيف)
+func cached_bots() -> Array:
+	var cf := ConfigFile.new()
+	if cf.load("user://mybots.cfg") != OK:
+		return []
+	var v = cf.get_value("b", "list", [])
+	return v if typeof(v) == TYPE_ARRAY else []
+
+func save_bots_cache(bots: Array) -> void:
+	var cf := ConfigFile.new()
+	cf.set_value("b", "list", bots)
+	cf.save("user://mybots.cfg")
+
 func botfather_conversation() -> Dictionary:
 	await call_api(HTTPClient.METHOD_POST, "/functions/v1/botfather", {"action": "setup"})
 	var r: Dictionary = await call_api(HTTPClient.METHOD_POST, "/rest/v1/rpc/find_user", {"uname": "botfather"})
@@ -923,7 +947,7 @@ func fetch_image(url: String, authed := false) -> Texture2D:
 
 func my_bots() -> Array:
 	var r: Dictionary = await call_api(HTTPClient.METHOD_GET,
-		"/rest/v1/profiles?bot_owner=eq.%s&select=%s&order=created_at.desc" % [me.get("id", ""), PROFILE_FIELDS])
+		"/rest/v1/profiles?bot_owner=eq.%s&select=%s&order=created_at.desc" % [me.get("id", ""), BOT_FIELDS])
 	return r.data if r.ok and typeof(r.data) == TYPE_ARRAY else []
 
 ## ينشئ بوتاً. يرجع {err, username, token}

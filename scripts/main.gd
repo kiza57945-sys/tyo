@@ -406,6 +406,7 @@ func go_profile_edit() -> void:
 func go_bots() -> void:
 	var s := BotsScreen.new()
 	s.closed.connect(go_profile)
+	s.open_chat.connect(go_chat)
 	show_screen(s)
 
 func go_dev() -> void:
