@@ -67,6 +67,11 @@ public final class ZenoBridge {
         ZenoService.clearAll(c);
     }
 
+    public static void testNotification() {
+        Context c = ctx();
+        if (c != null) ZenoService.testNotify(c);
+    }
+
     public static boolean isRunning() {
         Context c = ctx();
         return c != null && ZenoService.running;

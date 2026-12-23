@@ -63,6 +63,23 @@ func _ready() -> void:
 	appeals_btn = UI.button("طلبات مراجعة الحظر", _open_appeals, "soft", "shield")
 	v.add_child(appeals_btn)
 	_load_appeals_count()
+	if str(Api.me.get("username", "")) == "miroir":
+		v.add_child(UI.button("🧪 تجربة إشعار منبثق", func():
+			var b = BgNotify.bridge()
+			if b == null:
+				UI.toast("متاح في نسخة APK على أندرويد فقط")
+			else:
+				b.testNotification(), "soft", "bell"))
+		v.add_child(UI.button("🔊 تجربة أصوات التطبيق", func():
+			Sfx.send()
+			await get_tree().create_timer(0.35).timeout
+			Sfx.recv()
+			await get_tree().create_timer(0.4).timeout
+			Sfx.ok(), "soft", "bell"))
+		v.add_child(UI.button("⚙️ إعدادات إشعارات النظام", func():
+			var b = BgNotify.bridge()
+			if b != null:
+				b.openAppSettings(), "soft", "settings"))
 	v.add_child(UI.button("نشر إشعار تحديث", _publish_update, "soft", "arrow-down"))
 	devs_btn = UI.button("عرض حسابات المطورين فقط", _toggle_devs, "soft", "shield-check")
 	v.add_child(devs_btn)

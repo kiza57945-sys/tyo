@@ -293,6 +293,19 @@ public class ZenoService extends Service {
         nm.notify(conv.hashCode(), b.build());
     }
 
+    /** إشعار تجريبي منبثق (للمطوّر) */
+    static void testNotify(Context c) {
+        createChannels(c);
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, CH_MSG) : new Notification.Builder(c);
+        b.setSmallIcon(c.getApplicationInfo().icon).setContentTitle("ZenoChat • تجربة")
+                .setContentText("هذا إشعار تجريبي منبثق مثل واتساب ✅")
+                .setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setAutoCancel(true);
+        if (Build.VERSION.SDK_INT < 26) { b.setPriority(Notification.PRIORITY_HIGH); b.setDefaults(Notification.DEFAULT_ALL); }
+        NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm != null) nm.notify(987654, b.build());
+    }
+
     static void clearAll(Context c) {
         synchronized (LINES) { LINES.clear(); COUNTS.clear(); }
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
