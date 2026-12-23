@@ -1,6 +1,7 @@
 extends Control
 ## صنع GIF متحرك من صور: اختر صوراً، اضبط السرعة، شاهد المعاينة، ثم احفظه أو اجعله شاشة التحميل / حركة الدخول
 const KScroll := preload("res://scripts/kscroll.gd")
+const GifEnc := preload("res://scripts/gif_encoder.gd")
 const SPEEDS := [[0.08, "سريع جداً"], [0.15, "سريع"], [0.3, "متوسط"], [0.6, "بطيء"], [1.0, "بطيء جداً"]]
 
 var frames: Array = []      # Image
@@ -168,7 +169,7 @@ func _make() -> void:
 	var delay := int(float(SPEEDS[speed][0]) * 100.0)
 	var out := [PackedByteArray()]
 	var th := Thread.new()
-	th.start(func(): out[0] = GifEncoder.encode(src, delay, true, 256))
+	th.start(func(): out[0] = GifEnc.encode(src, delay, true, 256))
 	while th.is_alive():
 		await get_tree().process_frame
 		if not is_instance_valid(self):

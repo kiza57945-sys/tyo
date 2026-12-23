@@ -1,4 +1,3 @@
-class_name GifEncoder
 extends RefCounted
 ## مُرمِّز GIF متحرك (لوحة ألوان 256 بقطع وسطي + LZW). frames: Array[Image] بنفس الحجم تقريباً.
 
