@@ -33,8 +33,8 @@ public class ZenoService extends Service {
     static volatile boolean running = false;
 
     static final String CH_BG = "zeno_bg";
-    static final String CH_MSG = "zeno_msg";
-    static final String CH_MSG_QUIET = "zeno_msg_quiet";
+    static final String CH_MSG = "zeno_msg_v2";
+    static final String CH_MSG_QUIET = "zeno_msg_quiet_v2";
     static final String CH_CALL = "zeno_call";
     static final int ID_BG = 1;
     static final int ID_CALL = 2;
@@ -165,12 +165,20 @@ public class ZenoService extends Service {
         bg.setShowBadge(false);
         nm.createNotificationChannel(bg);
 
+        // القنوات القديمة قد تكون بأهمية منخفضة (لا تُرفع بعد إنشائها) فنحذفها وننشئ جديدة
+        try { nm.deleteNotificationChannel("zeno_msg"); nm.deleteNotificationChannel("zeno_msg_quiet"); } catch (Exception e) {}
         NotificationChannel msg = new NotificationChannel(CH_MSG, "الرسائل", NotificationManager.IMPORTANCE_HIGH);
+        msg.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION), new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+        msg.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        msg.setShowBadge(true);
+        msg.enableLights(true);
         msg.enableVibration(true);
         msg.setVibrationPattern(new long[]{0, 250, 120, 250});
         nm.createNotificationChannel(msg);
 
-        NotificationChannel quiet = new NotificationChannel(CH_MSG_QUIET, "الرسائل (صامت)", NotificationManager.IMPORTANCE_DEFAULT);
+        NotificationChannel quiet = new NotificationChannel(CH_MSG_QUIET, "الرسائل (صامت)", NotificationManager.IMPORTANCE_HIGH);
+        quiet.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         quiet.setSound(null, null);
         quiet.enableVibration(false);
         nm.createNotificationChannel(quiet);
@@ -265,8 +273,9 @@ public class ZenoService extends Service {
                 .setContentText(line)
                 .setNumber(count)
                 .setCategory(Notification.CATEGORY_MESSAGE)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setShowWhen(true)
                 .setAutoCancel(true)
-                .setGroup("zeno_messages")
                 .setContentIntent(openApp(conv.hashCode()));
         if (count > 1) {
             Notification.InboxStyle st = new Notification.InboxStyle();

@@ -153,7 +153,13 @@ func _font_menu() -> void:
 func _notif() -> void:
 	var snd := bool(UI.pref("sound", true))
 	var vib := bool(UI.pref("vibrate", true))
+	var uis := bool(UI.pref("ui_sound", true))
 	var items := [
+		{"text": "أصوات الأزرار والرسائل: " + ("مفعّلة" if uis else "معطّلة"), "icon": "bell", "cb": func():
+			UI.set_pref("ui_sound", not uis)
+			if not uis:
+				Sfx.ok()
+			_notif()},
 		{"text": "صوت الإشعارات: " + ("مفعّل" if snd else "معطّل"), "icon": "bell", "cb": func():
 			UI.set_pref("sound", not snd)
 			BgNotify.sync()

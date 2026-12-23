@@ -11,6 +11,7 @@ static func press(b: Control) -> void:
 		var tw: Tween = b.create_tween()
 		tw.tween_property(b, "scale", Vector2(0.95, 0.95), 0.09).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 		_ripple(b)
+		Sfx.tap()
 		if bool(UI.pref("haptic", true)):
 			Input.vibrate_handheld(9))
 	b.button_up.connect(func():

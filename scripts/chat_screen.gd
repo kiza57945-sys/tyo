@@ -637,6 +637,7 @@ func _poll() -> void:
 	_refresh_polls()
 
 func show_messages(fresh: Array, animate := true) -> void:
+	var played := false
 	var stick: bool = scroll.scroll_vertical >= scroll.get_v_scroll_bar().max_value - scroll.size.y - 80 or last_id == 0
 	for m in fresh:
 		last_id = maxi(last_id, int(m.id))
@@ -653,6 +654,9 @@ func show_messages(fresh: Array, animate := true) -> void:
 		msgs.add_child(node)
 		if animate and last_id > 0 and int(m.id) > 0 and fresh.size() < 6:
 			_pop_in(node)
+		if initial_done and not played and str(m.get("sender_id", "")) != str(Api.me.get("id", "")) and str(m.get("kind", "")) != "system":
+			played = true
+			Sfx.recv()
 	if last_id > marked_id and is_inside_tree():
 		marked_id = last_id
 		Api.mark_read(str(conv.id), last_id)
@@ -983,6 +987,7 @@ func _send() -> void:
 	var text := input.text.strip_edges()
 	if text == "":
 		return
+	Sfx.send()
 	if edit_id > 0:
 		var eid := edit_id
 		_clear_ctx()
