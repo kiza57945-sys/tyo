@@ -53,6 +53,8 @@ func _ready() -> void:
 	_row(list, "key", "الحساب", "البريد، رمز الاسترداد، تسجيل الخروج", _account)
 	_row(list, "message-square", "الدردشات", "خلفية المحادثات", _chats)
 	_row(list, "palette", "الشكل", "الثيم والألوان", _theme_menu)
+	_row(list, "sparkles", "شاشة التحميل", "طائرة ورقية أو GIF متحرك من اختيارك", _loader_menu)
+	_row(list, "image", "صانع GIF متحرك", "اصنع حركة من صورك", _open_gif_maker)
 	_row(list, "file-text", "الخط", UI.FONT_NAMES[str(UI.pref("font", "wa"))], _font_menu)
 	_row(list, "bell", "الإشعارات", "الصوت والاهتزاز", _notif)
 	_row(list, "settings", "التخزين والبيانات", "مسح الذاكرة المؤقتة", _storage)
@@ -178,6 +180,37 @@ func _notif() -> void:
 		items.append({"text": "التشغيل التلقائي (شاومي وغيرها)", "icon": "settings", "cb": func():
 			BgNotify.open_autostart()})
 	UI.sheet("الإشعارات", items)
+
+func _open_gif_maker() -> void:
+	var g := preload("res://scripts/gif_maker_screen.gd").new()
+	g.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(g)
+
+func _loader_menu() -> void:
+	UI.sheet("شاشة التحميل", [
+		{"text": "اختيار GIF من جهازك", "icon": "image", "cb": func():
+			if not DisplayServer.has_feature(DisplayServer.FEATURE_NATIVE_DIALOG_FILE):
+				UI.toast("غير مدعوم على هذا الجهاز")
+				return
+			DisplayServer.file_dialog_show("اختر GIF", "", "", false, DisplayServer.FILE_DIALOG_MODE_OPEN_FILE,
+				PackedStringArray(["*.gif;GIF;image/gif"]), func(ok: bool, paths: PackedStringArray, _f: int):
+					if not ok or paths.is_empty():
+						return
+					var b := FileAccess.get_file_as_bytes(paths[0])
+					if b.size() < 14 or b.size() > 4 * 1048576 or b.slice(0, 3).get_string_from_ascii() != "GIF":
+						UI.toast("اختر ملف GIF صالحاً (حتى 4MB)")
+						return
+					var w := FileAccess.open(UI.LOADER_GIF, FileAccess.WRITE)
+					w.store_buffer(b)
+					w.close()
+					UI.loader_reset()
+					UI.toast("تم تعيين شاشة التحميل")},
+		{"text": "صنع GIF من صورك", "icon": "sparkles", "cb": _open_gif_maker},
+		{"text": "الرجوع للطائرة الورقية", "icon": "refresh-cw", "cb": func():
+			if FileAccess.file_exists(UI.LOADER_GIF):
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(UI.LOADER_GIF))
+			UI.loader_reset()
+			UI.toast("تمت استعادة الطائرة")}])
 
 func _storage() -> void:
 	UI.sheet("التخزين والبيانات", [

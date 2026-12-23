@@ -1,0 +1,213 @@
+extends Control
+## صنع GIF متحرك من صور: اختر صوراً، اضبط السرعة، شاهد المعاينة، ثم احفظه أو اجعله شاشة التحميل / حركة الدخول
+const KScroll := preload("res://scripts/kscroll.gd")
+const SPEEDS := [[0.08, "سريع جداً"], [0.15, "سريع"], [0.3, "متوسط"], [0.6, "بطيء"], [1.0, "بطيء جداً"]]
+
+var frames: Array = []      # Image
+var tex: Array = []         # ImageTexture
+var speed := 2
+var pingpong := false
+var body: VBoxContainer
+var prev: TextureRect
+var thumbs: GridContainer
+var info: Label
+var spd_btn: Button
+var pp_btn: Button
+var _t := 0.0
+var _i := 0
+var _dir := 1
+var busy := false
+
+func _ready() -> void:
+	var bg := ColorRect.new()
+	bg.color = UI.BG
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(bg)
+	var col := VBoxContainer.new()
+	col.set_anchors_preset(Control.PRESET_FULL_RECT)
+	col.add_theme_constant_override("separation", 0)
+	add_child(col)
+	var head_bg := UI.header_bar()
+	col.add_child(head_bg)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 12)
+	head_bg.add_child(head)
+	head.add_child(UI.icon_button("arrow-left", func(): queue_free()))
+	var t := UI.label("صانع GIF متحرك 🎞️", 30, UI.TEXT)
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(t)
+	var scroll := KScroll.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	col.add_child(scroll)
+	var pad := MarginContainer.new()
+	pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for sd in ["left", "right", "top", "bottom"]:
+		pad.add_theme_constant_override("margin_" + sd, 18)
+	scroll.add_child(pad)
+	body = VBoxContainer.new()
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 12)
+	pad.add_child(body)
+	var c := CenterContainer.new()
+	prev = TextureRect.new()
+	prev.custom_minimum_size = Vector2(420, 420)
+	prev.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	prev.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	c.add_child(prev)
+	body.add_child(c)
+	info = UI.label("أضف صوراً (2 إلى 24) لتصنع منها حركة", 22, UI.MUTED)
+	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.add_child(info)
+	body.add_child(UI.button("إضافة صور من الجهاز", _add, "gold", "image"))
+	thumbs = GridContainer.new()
+	thumbs.columns = 4
+	thumbs.add_theme_constant_override("h_separation", 8)
+	thumbs.add_theme_constant_override("v_separation", 8)
+	body.add_child(thumbs)
+	spd_btn = UI.button("", func():
+		speed = (speed + 1) % SPEEDS.size()
+		_refresh(), "soft", "settings")
+	body.add_child(spd_btn)
+	pp_btn = UI.button("", func():
+		pingpong = not pingpong
+		_refresh(), "soft", "refresh-cw")
+	body.add_child(pp_btn)
+	body.add_child(UI.button("إنشاء الـ GIF", _make, "gold", "sparkles"))
+	body.add_child(UI.button("مسح الكل", func():
+		frames.clear()
+		tex.clear()
+		_refresh(), "ghost"))
+	_refresh()
+
+func _refresh() -> void:
+	spd_btn.text = "السرعة: " + str(SPEEDS[speed][1])
+	pp_btn.text = "ذهاب وإياب: " + ("مفعّل" if pingpong else "متوقف")
+	for ch in thumbs.get_children():
+		ch.queue_free()
+	for i in tex.size():
+		var b := TextureButton.new()
+		b.texture_normal = tex[i]
+		b.ignore_texture_size = true
+		b.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_COVERED
+		b.custom_minimum_size = Vector2(150, 150)
+		var k := i
+		b.pressed.connect(func():
+			frames.remove_at(k)
+			tex.remove_at(k)
+			_refresh())
+		thumbs.add_child(b)
+	if tex.size() > 0:
+		info.text = "%d صورة — اضغط على صورة لحذفها" % tex.size()
+		prev.texture = tex[0]
+	else:
+		prev.texture = null
+	_i = 0
+
+func _process(d: float) -> void:
+	if tex.size() < 2:
+		return
+	_t += d
+	if _t >= float(SPEEDS[speed][0]):
+		_t = 0.0
+		if pingpong:
+			if _i + _dir >= tex.size() or _i + _dir < 0:
+				_dir = -_dir
+			_i += _dir
+		else:
+			_i = (_i + 1) % tex.size()
+		_i = clampi(_i, 0, tex.size() - 1)
+		prev.texture = tex[_i]
+
+func _add() -> void:
+	if not DisplayServer.has_feature(DisplayServer.FEATURE_NATIVE_DIALOG_FILE):
+		UI.toast("غير مدعوم على هذا الجهاز")
+		return
+	DisplayServer.file_dialog_show("اختر صوراً", "", "", false, DisplayServer.FILE_DIALOG_MODE_OPEN_FILES,
+		PackedStringArray(["*.png,*.jpg,*.jpeg,*.webp;Images;image/*"]), func(ok: bool, paths: PackedStringArray, _f: int):
+			if not ok:
+				return
+			for p in paths:
+				if frames.size() >= 24:
+					break
+				var im := _load(FileAccess.get_file_as_bytes(p))
+				if im != null:
+					if maxi(im.get_width(), im.get_height()) > 512:
+						var k := 512.0 / maxi(im.get_width(), im.get_height())
+						im.resize(int(im.get_width() * k), int(im.get_height() * k), Image.INTERPOLATE_BILINEAR)
+					frames.append(im)
+					tex.append(ImageTexture.create_from_image(im))
+			_refresh())
+
+func _load(b: PackedByteArray) -> Image:
+	if b.size() < 8:
+		return null
+	var im := Image.new()
+	var e := ERR_FILE_UNRECOGNIZED
+	if b[0] == 0x89:
+		e = im.load_png_from_buffer(b)
+	elif b[0] == 0xFF:
+		e = im.load_jpg_from_buffer(b)
+	elif b.slice(0, 4).get_string_from_ascii() == "RIFF":
+		e = im.load_webp_from_buffer(b)
+	return im if e == OK else null
+
+func _make() -> void:
+	if busy:
+		return
+	if frames.size() < 2:
+		UI.toast("أضف صورتين على الأقل")
+		return
+	busy = true
+	info.text = "جارٍ الإنشاء… قد يستغرق بضع ثوانٍ"
+	var src: Array = frames.duplicate()
+	if pingpong and src.size() > 2:
+		for i in range(src.size() - 2, 0, -1):
+			src.append(frames[i])
+	var delay := int(float(SPEEDS[speed][0]) * 100.0)
+	var out := [PackedByteArray()]
+	var th := Thread.new()
+	th.start(func(): out[0] = GifEncoder.encode(src, delay, true, 256))
+	while th.is_alive():
+		await get_tree().process_frame
+		if not is_instance_valid(self):
+			th.wait_to_finish()
+			return
+	th.wait_to_finish()
+	busy = false
+	var gif: PackedByteArray = out[0]
+	if gif.is_empty():
+		UI.toast("تعذر الإنشاء")
+		return
+	info.text = "تم! حجم الملف %d كيلوبايت" % (gif.size() / 1024)
+	UI.sheet("GIF جاهز ✨", [
+		{"text": "حفظ في المعرض", "icon": "download", "cb": func(): _save(gif)},
+		{"text": "اجعله شاشة التحميل", "icon": "sparkles", "cb": func():
+			_write("user://loader.gif", gif)
+			UI.loader_reset()
+			UI.toast("تم تعيينه كشاشة تحميل")},
+		{"text": "اجعله حركة شاشة الدخول", "icon": "image", "cb": func():
+			_write("user://login.gif", gif)
+			UI.toast("تم تعيينه لشاشة الدخول")}])
+
+func _write(path: String, b: PackedByteArray) -> void:
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f != null:
+		f.store_buffer(b)
+		f.close()
+
+func _save(b: PackedByteArray) -> void:
+	var base := OS.get_system_dir(OS.SYSTEM_DIR_PICTURES)
+	if base == "":
+		base = "user://"
+	var dir := base.path_join("ZenoChat")
+	DirAccess.make_dir_recursive_absolute(dir)
+	var file := dir.path_join("ZenoChat_%d.gif" % int(Time.get_unix_time_from_system()))
+	var f := FileAccess.open(file, FileAccess.WRITE)
+	if f == null:
+		UI.toast("تعذر الحفظ، تحقق من إذن التخزين")
+		return
+	f.store_buffer(b)
+	f.close()
+	UI.toast("تم الحفظ في المعرض (Pictures/ZenoChat)")

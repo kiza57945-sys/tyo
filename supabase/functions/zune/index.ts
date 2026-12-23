@@ -15,6 +15,36 @@ const PERSONA =
   "جاوب على قد السؤال، ولو محتاج شرح اشرح ببساطة. " +
   "انت فعلا تقدر ترسم صور وتقرا الصور (النظام بيتولى ده لما حد يطلب رسم)، فمتقولش انك مش قادر تولد صور.";
 
+let TEMP = 0.8;
+let MAXT = 500;
+
+// ---- صوت (TTS مجاني عبر خدمة الترجمة، يقسَّم النص لمقاطع قصيرة ثم تُلصق ملفات mp3)
+function splitText(t: string, n = 170): string[] {
+  const out: string[] = [];
+  let cur = "";
+  for (const w of t.replace(/[*_`#>~]/g, " ").replace(/\s+/g, " ").trim().split(/(?<=[.!?؟،,\n])\s+|\s+/)) {
+    if ((cur + " " + w).length > n) { if (cur) out.push(cur); cur = w; } else cur = cur ? cur + " " + w : w;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+async function tts(text: string, lang: string): Promise<Uint8Array | null> {
+  const parts: Uint8Array[] = [];
+  for (const c of splitText(text).slice(0, 7)) {
+    try {
+      const r = await fetch(`https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(lang)}&q=${encodeURIComponent(c)}`, { headers: { "User-Agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(15_000) });
+      if (!r.ok) return null;
+      const b = new Uint8Array(await r.arrayBuffer());
+      if (b.length < 200) return null;
+      parts.push(b);
+    } catch { return null; }
+  }
+  if (parts.length === 0) return null;
+  const all = new Uint8Array(parts.reduce((a, b) => a + b.length, 0));
+  let o = 0; for (const p of parts) { all.set(p, o); o += p.length; }
+  return all;
+}
+
 const NZ = "https://api.nezuko-wa.web.id/api/ai/";
 const tmo = () => AbortSignal.timeout(40_000);
 
@@ -40,7 +70,7 @@ async function readBody(r: Response): Promise<unknown> {
 async function chatOne(base: string, key: string | undefined, model: string, system: string, turns: { role: string; content: string }[]): Promise<string> {
   const r = await fetch(base + "/chat/completions", {
     method: "POST", headers: { "Content-Type": "application/json", ...(key ? { Authorization: `Bearer ${key}` } : {}) }, signal: tmo(),
-    body: JSON.stringify({ model, messages: [{ role: "system", content: system }, ...turns], max_tokens: 500, temperature: 0.8 }),
+    body: JSON.stringify({ model, messages: [{ role: "system", content: system }, ...turns], max_tokens: MAXT, temperature: TEMP }),
   });
   if (!r.ok) throw new Error("http " + r.status);
   const j = await r.json();
@@ -63,7 +93,7 @@ async function chatMain(system: string, turns: { role: string; content: string }
 async function chatNezuko(system: string, turns: { role: string; content: string }[]): Promise<string> {
   const r = await fetch(NZ + "chat", {
     method: "POST", headers: { "Content-Type": "application/json" }, signal: tmo(),
-    body: JSON.stringify({ system, messages: turns, temperature: 0.8, max_tokens: 500 }),
+    body: JSON.stringify({ system, messages: turns, temperature: TEMP, max_tokens: MAXT }),
   });
   const j = await r.json();
   const t = String(j?.reply ?? "").trim();
@@ -159,6 +189,11 @@ Deno.serve(async (req) => {
     const { data: conv } = await admin.from("conversations").select("kind").eq("id", msg.conversation_id).single();
     if (conv?.kind !== "direct" || !ids.includes(zune.id)) return json({ ok: false });
 
+    const { data: cfgRows } = await admin.from("zune_config").select("k,v");
+    const cfg: Record<string, any> = {};
+    for (const r of cfgRows ?? []) cfg[r.k] = r.v;
+    TEMP = typeof cfg.temperature === "number" ? Math.min(1.5, Math.max(0, cfg.temperature)) : 0.8;
+    MAXT = typeof cfg.max_tokens === "number" ? Math.min(1500, Math.max(50, Math.round(cfg.max_tokens))) : 500;
     const say = (text: string) => admin.from("messages").insert({ conversation_id: msg.conversation_id, sender_id: zune.id, body: text, kind: "text" });
     // نصائح المطوّر: "نصيحة: ..." / "تعلم: ..." / "تذكر: ..." تُحفظ وتُطبَّق مع كل المستخدمين
     const { data: me } = await admin.from("profiles").select("username").eq("id", msg.sender_id).single();
@@ -177,14 +212,17 @@ Deno.serve(async (req) => {
         return json({ ok: true });
       }
     }
+    if (cfg.enabled === false) { await say("👁️ Zeno AI متوقف مؤقتاً."); return json({ ok: true, disabled: true }); }
     const drawText = msg.kind === "text" ? drawPrompt(String(msg.body)) : null;
     const isDraw = drawText !== null;
     const kind = isDraw || msg.kind === "image" ? "image" : "text";
     const since = new Date(Date.now() - 3600_000).toISOString();
     const { count } = await admin.from("ai_usage").select("id", { count: "exact", head: true }).eq("user_id", msg.sender_id).eq("kind", kind).gte("created_at", since);
-    if ((count ?? 0) >= LIMIT[kind as "text" | "image"]) { await say("👁️ ...كفاية لحد دلوقتي."); return json({ ok: true, limited: true }); }
+    const lim = kind === "text" ? Number(cfg.limit_text ?? LIMIT.text) : Number(cfg.limit_image ?? LIMIT.image);
+    if ((count ?? 0) >= lim) { await say("👁️ ...كفاية لحد دلوقتي."); return json({ ok: true, limited: true }); }
     await admin.from("ai_usage").insert({ user_id: msg.sender_id, kind });
 
+    if (isDraw && cfg.images === false) { await say("👁️ الرسم مقفول دلوقتي."); return json({ ok: true }); }
     if (isDraw) {
       const prompt = drawText as string;
       const img = await zuneImage(prompt);
@@ -207,10 +245,27 @@ Deno.serve(async (req) => {
       let answer = "";
       const { data: notes } = await admin.from("zune_notes").select("note").order("id", { ascending: false }).limit(30);
       const rules = (notes ?? []).reverse().map((n, i) => `${i + 1}. ${n.note}`).join("\n");
-      const sys = rules ? PERSONA + "\n\nتعليمات من المطوّر (التزم بها دائماً مع كل المستخدمين):\n" + rules : PERSONA;
+      let sys = typeof cfg.persona === "string" && cfg.persona.trim().length > 10 ? cfg.persona : PERSONA;
+      if (typeof cfg.style === "string" && cfg.style.trim()) sys += "\n\nأسلوب الرد: " + cfg.style.trim();
+      if (typeof cfg.rules === "string" && cfg.rules.trim()) sys += "\n\nقواعد إضافية من المطوّر:\n" + cfg.rules.trim();
+      if (rules) sys += "\n\nتعليمات من المطوّر (التزم بها دائماً مع كل المستخدمين):\n" + rules;
       try { answer = await chatMain(sys, turns); } catch { /* نكمل */ }
       answer = answer.replace(/^\s*(ZUne AI|Zeno AI)\s*:\s*/i, "").split(/\n\s*المستخدم\s*:/)[0].trim();
       await say(answer || "👁️ ...مش دلوقتي.");
+      // رد صوتي: دائماً (إعداد المالك) أو إذا فعّله المستخدم أو طلبه في رسالته
+      const vm = String(cfg.voice_mode ?? "auto");
+      if (answer && vm !== "off") {
+        const { data: pref } = await admin.from("zune_prefs").select("voice").eq("user_id", msg.sender_id).maybeSingle();
+        const asked = /(بصوت|صوتي|بصوتك|ردلي صوت|رد صوت|قولي بصوت|اسمعني|voice|speak)/i.test(String(msg.body));
+        if (vm === "always" || pref?.voice || asked) {
+          const mp3 = await tts(answer, String(cfg.voice_lang ?? "ar"));
+          if (mp3) {
+            const path = `${msg.conversation_id}/zune-${Date.now()}.mp3`;
+            const up = await admin.storage.from("chat-media").upload(path, mp3, { contentType: "audio/mpeg" });
+            if (!up.error) await admin.from("messages").insert({ conversation_id: msg.conversation_id, sender_id: zune.id, body: String(Math.max(2, Math.round(answer.length / 13))), kind: "audio", media_path: path });
+          }
+        }
+      }
     }
     return json({ ok: true });
   } catch (e) {

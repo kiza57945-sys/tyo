@@ -229,6 +229,16 @@ func _header() -> Control:
 			var cm = get_tree().get_first_node_in_group("call_manager")
 			if cm != null:
 				cm.start(conv)))
+	if _is_zune():
+		var vb := UI.icon_button("mic-off", func(): pass)
+		vb.pressed.connect(func():
+			var on: bool = not bool(vb.get_meta("on", false))
+			vb.set_meta("on", on)
+			vb.icon = UI.icon("mic" if on else "mic-off")
+			Api.rpc_ok("set_zune_voice", {"p_on": on})
+			UI.toast("الرد الصوتي: " + ("مفعّل 🔊" if on else "متوقف")))
+		head.add_child(vb)
+		_init_zune_voice(vb)
 	if can_post:
 		head.add_child(UI.icon_button("sparkles", _ai_menu))
 	head.add_child(UI.icon_button("search", _toggle_search))
@@ -894,6 +904,12 @@ func _render_pin() -> void:
 func _pop_in(node: Control) -> void:
 	Fx.pop(node)
 
+func _init_zune_voice(vb: Button) -> void:
+	var v = await Api.rpc_data("get_zune_voice")
+	if is_instance_valid(vb) and v == true:
+		vb.set_meta("on", true)
+		vb.icon = UI.icon("mic")
+
 func _exit_tree() -> void:
 	if Api.open_conv == str(conv.id):
 		Api.open_conv = ""
@@ -1305,13 +1321,18 @@ func _play_audio(path: String, btn: Button) -> void:
 		playing_path = ""
 		btn.icon = UI.icon("play")
 		return
-	var stream: AudioStreamWAV = audio_cache.get(path)
+	var stream: AudioStream = audio_cache.get(path)
 	if stream == null:
 		btn.disabled = true
 		var u: String = await Api.file_url(path)
 		var bytes: PackedByteArray = await Api.download(u) if u != "" else PackedByteArray()
 		btn.disabled = false
-		stream = VoiceRec.to_stream(bytes)
+		if bytes.size() > 3 and (bytes.slice(0, 3).get_string_from_ascii() == "ID3" or (bytes[0] == 0xFF and (bytes[1] & 0xE0) == 0xE0)):
+			var mp3 := AudioStreamMP3.new()
+			mp3.data = bytes
+			stream = mp3
+		else:
+			stream = VoiceRec.to_stream(bytes)
 		if stream == null:
 			UI.toast("تعذر تشغيل الرسالة")
 			return

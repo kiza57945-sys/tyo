@@ -606,12 +606,48 @@ func loading(parent: Control, caption := "", dim := 0.0) -> Control:
 	var c := CenterContainer.new()
 	c.set_anchors_preset(Control.PRESET_FULL_RECT)
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var pl := PlaneLoader.new()
-	pl.caption = caption
-	c.add_child(pl)
+	if FileAccess.file_exists(LOADER_GIF):
+		var v := VBoxContainer.new()
+		v.add_theme_constant_override("separation", 14)
+		var gv := GifView.new()
+		gv.custom_minimum_size = Vector2(260, 260)
+		var cc := CenterContainer.new()
+		cc.add_child(gv)
+		v.add_child(cc)
+		if caption != "":
+			var cl := label(caption, 24, MUTED)
+			cl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			v.add_child(cl)
+		c.add_child(v)
+		_fill_loader_gif(gv)
+	else:
+		var pl := PlaneLoader.new()
+		pl.caption = caption
+		c.add_child(pl)
 	layer.add_child(c)
 	parent.add_child(layer)
 	return layer
+
+const LOADER_GIF := "user://loader.gif"
+var _lg_frames: Array = []
+var _lg_delays: Array = []
+
+func loader_reset() -> void:
+	_lg_frames = []
+	_lg_delays = []
+
+func _fill_loader_gif(gv: GifView) -> void:
+	if _lg_frames.is_empty():
+		await gv.load_bytes(FileAccess.get_file_as_bytes(LOADER_GIF), 260)
+		if not gv.frames.is_empty():
+			_lg_frames = gv.frames
+			_lg_delays = gv.delays
+	else:
+		gv.frames = _lg_frames
+		gv.delays = _lg_delays
+		gv.texture = _lg_frames[0]
+		gv.custom_minimum_size = Vector2(260, 260)
+		gv.set_process(_lg_frames.size() > 1)
 
 ## حركة زر الإرسال: ضغطة نابضة وطائرة صغيرة تنطلق للأعلى وتتلاشى
 func send_anim(btn: Control) -> void:
