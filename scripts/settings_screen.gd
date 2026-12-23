@@ -204,7 +204,7 @@ func _loader_menu() -> void:
 					w.store_buffer(b)
 					w.close()
 					UI.loader_reset()
-					UI.toast("تم تعيين شاشة التحميل")},
+					UI.toast("تم تعيين شاشة التحميل"))},
 		{"text": "صنع GIF من صورك", "icon": "sparkles", "cb": _open_gif_maker},
 		{"text": "الرجوع للطائرة الورقية", "icon": "refresh-cw", "cb": func():
 			if FileAccess.file_exists(UI.LOADER_GIF):
