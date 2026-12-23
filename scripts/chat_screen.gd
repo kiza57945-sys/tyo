@@ -273,6 +273,7 @@ func _footer() -> Control:
 		{"text": "صورة", "icon": "image", "cb": func(): photo.pick()},
 		{"text": "ملف (pdf, zip, docx, mp3…)", "icon": "file-text", "cb": _pick_file},
 		{"text": "توليد صورة بالذكاء الاصطناعي ✨", "icon": "sparkles", "cb": _imagine_dialog},
+		{"text": "كبسولة زمنية ⏳ (رسالة تُفتح في المستقبل)", "icon": "lock", "cb": _capsule_dialog},
 		{"text": "استطلاع رأي", "icon": "check-check", "cb": _poll_dialog}])))
 	input = UI.field("اكتب رسالة")
 	input.custom_minimum_size.y = 76
@@ -1125,6 +1126,7 @@ func _preview(m: Dictionary) -> String:
 		"file": return "📎 " + str(m.get("body", ""))
 		"poll": return "📊 " + str(m.get("body", ""))
 		"system": return Markup.system_text(m)
+		"capsule": return "⏳ كبسولة زمنية"
 	return str(m.get("body", "")).replace("\n", " ")
 
 func _set_ctx(text: String) -> void:
@@ -1394,6 +1396,8 @@ func _bubble(m: Dictionary) -> Control:
 	var kind := str(m.get("kind", "text"))
 	if kind == "system":
 		return _system_row(m)
+	if kind == "capsule":
+		return _capsule_row(m, mine)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	var spacer := Control.new()
@@ -1477,6 +1481,97 @@ func _buttons_view(m: Dictionary) -> Control:
 			h.add_child(btn)
 		col.add_child(h)
 	return col
+
+var capsule_cache := {}
+
+func _capsule_dialog() -> void:
+	var opts := [["بعد ساعة", 3600], ["غداً", 86400], ["بعد أسبوع", 604800], ["بعد شهر", 2592000], ["بعد 6 أشهر", 15552000], ["بعد سنة", 31536000]]
+	var items := []
+	for o in opts:
+		var secs: int = o[1]
+		var lbl: String = o[0]
+		items.append({"text": lbl, "icon": "lock", "cb": func(): _capsule_write(secs, lbl)})
+	UI.sheet("متى تُفتح الكبسولة؟", items)
+
+func _capsule_write(secs: int, lbl: String) -> void:
+	var r = await AccountFlow.ask(self, "كبسولة زمنية ⏳", "اكتب رسالتك، ستبقى مختومة " + lbl + " ولن يراها أحد قبل ذلك", [["رسالة للمستقبل…", false]], "اختم الكبسولة")
+	if r == null or str(r[0]).strip_edges() == "":
+		return
+	var mid := await Api.send_capsule(str(conv.id), str(r[0]).strip_edges(), int(Time.get_unix_time_from_system()) + secs)
+	if mid <= 0:
+		UI.toast("تعذر إرسال الكبسولة")
+		return
+	capsule_cache[mid] = str(r[0]).strip_edges()
+	UI.toast("🔒 خُتمت الكبسولة")
+	_poll()
+
+static func _left_text(secs: int) -> String:
+	if secs <= 0:
+		return "حان وقت الفتح!"
+	var d := secs / 86400
+	var h := (secs % 86400) / 3600
+	var mi := (secs % 3600) / 60
+	if d > 0:
+		return "تُفتح بعد %d يوم و %d ساعة" % [d, h]
+	if h > 0:
+		return "تُفتح بعد %d ساعة و %d دقيقة" % [h, mi]
+	return "تُفتح بعد %d دقيقة" % maxi(mi, 1)
+
+func _capsule_row(m: Dictionary, mine: bool) -> Control:
+	var mid := int(m.get("id", 0))
+	var unlock := int(str(m.get("body", "0")))
+	var row := HBoxContainer.new()
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var pc := PanelContainer.new()
+	var st := UI.box(UI.CARD2, 24, UI.GOLD, 2)
+	st.set_content_margin_all(18)
+	pc.add_theme_stylebox_override("panel", st)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	v.custom_minimum_size.x = 400
+	pc.add_child(v)
+	var head := UI.label("⏳ كبسولة زمنية", 24, UI.GOLD)
+	head.add_theme_font_override("font", UI.font_black)
+	v.add_child(head)
+	if capsule_cache.has(mid):
+		var body := UI.label(str(capsule_cache[mid]), 26, UI.TEXT)
+		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		body.custom_minimum_size.x = 380
+		v.add_child(body)
+	else:
+		var left: int = unlock - int(Time.get_unix_time_from_system())
+		var info := UI.label("🔒 " + _left_text(left), 22, UI.MUTED)
+		v.add_child(info)
+		if left <= 0 or mine:
+			var b := UI.button("افتح الكبسولة" if left <= 0 else "اقرأ كبسولتك", func():
+				var t = await Api.open_capsule(mid)
+				if t == null:
+					UI.toast("لم يحن وقتها بعد")
+					return
+				capsule_cache[mid] = str(t)
+				Fx.burst(self, get_viewport_rect().size * 0.5)
+				_rebuild(mid), "gold", "lock")
+			b.custom_minimum_size.y = 64
+			v.add_child(b)
+		else:
+			var tm := Timer.new()
+			tm.wait_time = 20.0
+			tm.autostart = true
+			tm.timeout.connect(func():
+				var l2: int = unlock - int(Time.get_unix_time_from_system())
+				if l2 <= 0:
+					_rebuild(mid)
+				else:
+					info.text = "🔒 " + _left_text(l2))
+			pc.add_child(tm)
+	if mine:
+		row.add_child(spacer)
+		row.add_child(pc)
+	else:
+		row.add_child(pc)
+		row.add_child(spacer)
+	return row
 
 func _system_row(m: Dictionary) -> Control:
 	var row := CenterContainer.new()

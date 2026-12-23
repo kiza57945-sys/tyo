@@ -23,6 +23,8 @@ const TONES := ["2f8cff", "27c4f5", "7c6cf0", "e0607e", "3aa981", "f0883e", "b05
 var theme: Theme
 var font: Font = preload("res://fonts/ui.ttf")
 var font_black: Font = preload("res://fonts/ui_black.ttf")
+var _tj0: FontFile
+var _tjb0: FontFile
 var font_italic: Font
 var font_mono: Font
 var symbols: FontFile = preload("res://fonts/main.ttf")
@@ -90,8 +92,8 @@ func _fl(path: String) -> FontFile:
 	return null
 
 func font_pair(name: String) -> Array:
-	var tj := font as FontFile
-	var tjb := font_black as FontFile
+	var tj := _tj0
+	var tjb := _tjb0
 	if tj == null:
 		return [font, font_black]
 	var r: Font = tj
@@ -121,8 +123,11 @@ func font_pair(name: String) -> Array:
 	return [r, b]
 
 func _build_fonts(name: String) -> void:
-	var tj := font as FontFile
-	var tjb := font_black as FontFile
+	if _tj0 == null:
+		_tj0 = font as FontFile
+		_tjb0 = font_black as FontFile
+	var tj := _tj0
+	var tjb := _tjb0
 	if tj == null:
 		return
 	tj.fallbacks = [symbols]
@@ -155,6 +160,8 @@ func _chain(first: FontFile, rest: Array) -> Font:
 
 func set_font_choice(name: String) -> void:
 	set_pref("font", name)
+	_build_fonts(name)
+	_build_theme()
 
 func _ready() -> void:
 	_build_fonts(str(pref("font", "wa")))

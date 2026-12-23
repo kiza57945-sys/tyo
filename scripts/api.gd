@@ -391,6 +391,7 @@ func conv_from_row(c: Dictionary) -> Dictionary:
 		match lk:
 			"image": last = "📷 صورة"
 			"sticker": last = "🙂 ملصق"
+			"capsule": last = "⏳ كبسولة زمنية"
 			"system": last = "ℹ️ " + Markup.system_text({"body": str(c.get("last_body", "")), "profiles": null})
 			"audio": last = "🎤 رسالة صوتية"
 			"file": last = "📎 " + str(c.get("last_body", "ملف"))
@@ -649,6 +650,36 @@ func zune_conversation() -> Dictionary:
 		"other_id": zid, "my_role": "member", "members": 2}
 
 ## محادثتي مع BotFather (صانع البوتات)
+## يغيّر صورة بوت أملكه (يُرفع في مجلدي ثم يُحفظ رابطه عبر RPC للمالك). يرجع "" أو رسالة خطأ
+func upload_bot_avatar(bot: Dictionary, jpg: PackedByteArray) -> String:
+	var uid: String = me.get("id", "")
+	var path := "/storage/v1/object/avatars/%s/bot_%s.jpg" % [uid, str(bot.get("id", ""))]
+	var res: Dictionary = await _upload(path, jpg)
+	if res.code == 401 and refresh_token != "" and await refresh():
+		res = await _upload(path, jpg)
+	if res.code == 0:
+		return "تعذر الاتصال بالإنترنت"
+	if not res.ok:
+		return "تعذر رفع الصورة"
+	var url := "%s/storage/v1/object/public/avatars/%s/bot_%s.jpg?v=%d" % [URL, uid, str(bot.get("id", "")), int(Time.get_unix_time_from_system())]
+	if not await rpc_ok("set_bot_avatar", {"bot": str(bot.get("id", "")), "url": url}):
+		return "تم رفع الصورة لكن تعذر حفظها"
+	return ""
+
+## كبسولة زمنية: رسالة نصها محفوظ في الخادم ولا تُكشف قبل الموعد
+func send_capsule(conv: String, text: String, unlock_ts: int) -> int:
+	var mid := await send_message(conv, str(unlock_ts), "capsule")
+	if mid <= 0:
+		return 0
+	if not await rpc_ok("capsule_set", {"mid": mid, "txt": text}):
+		await delete_message(mid)
+		return 0
+	return mid
+
+## نص الكبسولة، أو null إن لم يحن موعدها
+func open_capsule(mid: int):
+	return await rpc_data("capsule_open", {"mid": mid})
+
 ## محادثة مباشرة مع بوت أملكه (من شاشة بوتاتي)
 func bot_conversation(b: Dictionary) -> Dictionary:
 	var cid := await start_direct(str(b.get("id", "")))

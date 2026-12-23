@@ -229,6 +229,8 @@ public class ZenoService extends Service {
             case "sticker": return "🙂 ملصق";
             case "file": return "📎 ملف";
             case "audio": return "🎤 رسالة صوتية";
+            case "capsule": return "⏳ كبسولة زمنية";
+            case "system": return "ℹ️ تحديث في المجموعة";
             default:
                 String b = m.optString("body", "");
                 if (b.startsWith("e2e1:")) return "🔒 رسالة مشفّرة";

@@ -100,6 +100,22 @@ func _reload() -> void:
 	Api.save_bots_cache(bots)
 	show_bots(bots)
 
+func _pick_bot_photo(b: Dictionary, av: Control) -> void:
+	var ph: Node = preload("res://scripts/photo.gd").new()
+	add_child(ph)
+	ph.picked.connect(func(jpg: PackedByteArray, preview: Image):
+		UI.toast("جارٍ رفع الصورة…")
+		var err: String = await Api.upload_bot_avatar(b, jpg)
+		if err != "":
+			UI.toast(err)
+			return
+		if is_instance_valid(av) and av.has_method("set_texture"):
+			av.set_texture(ImageTexture.create_from_image(preview))
+		Api.save_bots_cache([])
+		UI.toast("تم تغيير صورة البوت ✅")
+		ph.queue_free())
+	ph.pick()
+
 func _open_bot(b: Dictionary) -> void:
 	if _opening:
 		return
@@ -144,6 +160,10 @@ func _bot_row(b: Dictionary) -> Control:
 			_open_bot(b)
 		elif ev is InputEventScreenTouch and not ev.pressed:
 			_open_bot(b))
+	var ph := UI.button("صورة", func(): _pick_bot_photo(b, av), "soft", "camera")
+	ph.custom_minimum_size = Vector2(0, 68)
+	ph.add_theme_font_size_override("font_size", 21)
+	row.add_child(ph)
 	var cp := UI.button("نسخ المعرّف", func():
 		DisplayServer.clipboard_set("@" + str(b.username))
 		UI.toast("تم نسخ @" + str(b.username)), "soft", "link")
