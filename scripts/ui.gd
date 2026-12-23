@@ -68,8 +68,8 @@ func apply_theme(name: String) -> void:
 	_apply_colors(name)
 	_build_theme()
 
-const FONT_NAMES := {"wa": "عادي", "cairo": "القاهرة", "almarai": "المراعي", "readex": "ريدكس", "naskh": "نسخ كلاسيكي", "tajawal": "تجوال (القديم)"}
-const FONT_ORDER := ["wa", "cairo", "almarai", "readex", "naskh", "tajawal"]
+const FONT_NAMES := {"wa": "عادي", "cairo": "القاهرة", "almarai": "المراعي", "readex": "ريدكس", "naskh": "نسخ كلاسيكي", "amiri": "مخطوطة", "tajawal": "تجوال (القديم)"}
+const FONT_ORDER := ["wa", "cairo", "almarai", "readex", "naskh", "amiri", "tajawal"]
 var F_NOTO_R: FontFile = _fl("res://fonts/f/noto_r.ttf")
 var F_NOTO_B: FontFile = _fl("res://fonts/f/noto_b.ttf")
 var F_ROBOTO_R: FontFile = _fl("res://fonts/f/roboto_r.ttf")
@@ -80,6 +80,7 @@ var F_ALMARAI_R: FontFile = _fl("res://fonts/f/almarai_r.ttf")
 var F_ALMARAI_B: FontFile = _fl("res://fonts/f/almarai_b.ttf")
 var F_READEX_R: FontFile = _fl("res://fonts/f/readex_r.ttf")
 var F_READEX_B: FontFile = _fl("res://fonts/f/readex_b.ttf")
+var F_AMIRI_R: FontFile = _fl("res://fonts/f/amiri_r.ttf")
 var F_NASKH_R: FontFile = _fl("res://fonts/f/naskh_r.ttf")
 var F_NASKH_B: FontFile = _fl("res://fonts/f/naskh_b.ttf")
 
@@ -108,6 +109,12 @@ func font_pair(name: String) -> Array:
 		"readex":
 			r = _chain(F_READEX_R, [F_ROBOTO_R, tj])
 			b = _chain(F_READEX_B, [F_ROBOTO_B, tjb])
+		"amiri":
+			r = _chain(F_ROBOTO_R, [F_AMIRI_R, tj])
+			var bf := FontVariation.new()
+			bf.base_font = _chain(F_ROBOTO_B, [F_AMIRI_R, tjb])
+			bf.variation_embolden = 0.5
+			b = bf
 		"naskh":
 			r = _chain(F_ROBOTO_R, [F_NASKH_R, tj])
 			b = _chain(F_ROBOTO_B, [F_NASKH_B, tjb])
