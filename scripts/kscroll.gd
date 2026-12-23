@@ -10,9 +10,14 @@ var _dragging := false
 var _start := Vector2.ZERO
 var _frac := 0.0
 var _touch_dev := false
+var horizontal := false
 
 func _ready() -> void:
-	horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	if horizontal:
+		vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	else:
+		horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll_deadzone = 100000 # نعطّل السحب المدمج لأننا نتولاه بأنفسنا
 	_touch_dev = DisplayServer.is_touchscreen_available()
 	_all.append(self)
@@ -35,14 +40,14 @@ func _input(e: InputEvent) -> void:
 	elif e is InputEventScreenDrag:
 		pos = e.position
 		kind = 3
-		rel = e.relative.y
+		rel = e.relative.x if horizontal else e.relative.y
 	elif not _touch_dev and e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
 		pos = e.position
 		kind = 1 if e.pressed else 2
 	elif not _touch_dev and e is InputEventMouseMotion and _down:
 		pos = e.position
 		kind = 3
-		rel = e.relative.y
+		rel = e.relative.x if horizontal else e.relative.y
 	if kind == 0:
 		return
 	if kind == 1:
@@ -61,18 +66,18 @@ func _input(e: InputEvent) -> void:
 		_dragging = false
 		return
 	if not _dragging:
-		if absf(pos.y - _start.y) < 10.0:
+		if absf((pos.x - _start.x) if horizontal else (pos.y - _start.y)) < 10.0:
 			return
 		_dragging = true
 		_cancel_presses(pos)
-	scroll_vertical -= int(rel)
+	_pos(_gpos() - int(rel))
 	_frac -= rel - int(rel)
 	if absf(_frac) >= 1.0:
-		scroll_vertical += int(_frac)
+		_pos(_gpos() + int(_frac))
 		_frac -= int(_frac)
 	var v := -rel * Engine.get_frames_per_second()
 	if e is InputEventScreenDrag:
-		v = -e.velocity.y
+		v = -(e.velocity.x if horizontal else e.velocity.y)
 	_vel = lerpf(_vel, v, 0.5)
 	get_viewport().set_input_as_handled()
 
@@ -94,12 +99,21 @@ func _process(delta: float) -> void:
 		if not _dragging:
 			_vel = 0.0
 		return
-	var maxv := int(get_v_scroll_bar().max_value - size.y)
+	var maxv := int(get_h_scroll_bar().max_value - size.x) if horizontal else int(get_v_scroll_bar().max_value - size.y)
 	_frac += _vel * delta
 	var step := int(_frac)
 	if step != 0:
 		_frac -= step
-		scroll_vertical = clampi(scroll_vertical + step, 0, maxi(maxv, 0))
-		if scroll_vertical == 0 or scroll_vertical >= maxv:
+		_pos(clampi(_gpos() + step, 0, maxi(maxv, 0)))
+		if _gpos() == 0 or _gpos() >= maxv:
 			_vel = 0.0
 	_vel *= exp(-2.6 * delta)
+
+func _gpos() -> int:
+	return scroll_horizontal if horizontal else scroll_vertical
+
+func _pos(v: int) -> void:
+	if horizontal:
+		scroll_horizontal = v
+	else:
+		scroll_vertical = v

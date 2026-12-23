@@ -1,5 +1,6 @@
 class_name SettingsScreen
 extends Control
+const KScroll := preload("res://scripts/kscroll.gd")
 ## الإعدادات بشكل واتساب: قائمة أيقونة + عنوان + وصف، كل بند يفتح قائمة خياراته
 
 signal closed
@@ -38,7 +39,7 @@ func _ready() -> void:
 	filter_edit.text_changed.connect(_filter)
 	col.add_child(filter_edit)
 
-	var scroll := ScrollContainer.new()
+	var scroll := KScroll.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	col.add_child(scroll)
@@ -144,15 +145,10 @@ func _theme_menu() -> void:
 	add_child(tp)
 
 func _font_menu() -> void:
-	var cur := str(UI.pref("font", "wa"))
-	var items := []
-	for k in UI.FONT_ORDER:
-		var key: String = k
-		items.append({"text": UI.FONT_NAMES[key] + ("  ✓" if cur == key else ""), "icon": "file-text", "cb": func():
-			UI.set_font_choice(key)
-			UI.toast("تم تغيير الخط")
-			get_tree().reload_current_scene()})
-	UI.sheet("اختر الخط", items)
+	var fp := preload("res://scripts/font_picker.gd").new()
+	fp.set_anchors_preset(Control.PRESET_FULL_RECT)
+	fp.z_index = 160
+	add_child(fp)
 
 func _notif() -> void:
 	var snd := bool(UI.pref("sound", true))

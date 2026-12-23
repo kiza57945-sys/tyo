@@ -1,5 +1,6 @@
 class_name LegalScreen
 extends Control
+const KScroll := preload("res://scripts/kscroll.gd")
 ## الشروط والخصوصية والحقوق والحقوق
 
 signal closed
@@ -28,7 +29,7 @@ func _ready() -> void:
 	t.add_theme_font_override("font", UI.font_black)
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(t)
-	var scroll := ScrollContainer.new()
+	var scroll := KScroll.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	col.add_child(scroll)

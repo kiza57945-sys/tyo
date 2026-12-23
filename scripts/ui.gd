@@ -68,7 +68,7 @@ func apply_theme(name: String) -> void:
 	_apply_colors(name)
 	_build_theme()
 
-const FONT_NAMES := {"wa": "واتساب (افتراضي)", "cairo": "القاهرة", "almarai": "المراعي", "readex": "ريدكس", "naskh": "نسخ كلاسيكي", "tajawal": "تجوال (القديم)"}
+const FONT_NAMES := {"wa": "عادي", "cairo": "القاهرة", "almarai": "المراعي", "readex": "ريدكس", "naskh": "نسخ كلاسيكي", "tajawal": "تجوال (القديم)"}
 const FONT_ORDER := ["wa", "cairo", "almarai", "readex", "naskh", "tajawal"]
 var F_NOTO_R: FontFile = _fl("res://fonts/f/noto_r.ttf")
 var F_NOTO_B: FontFile = _fl("res://fonts/f/noto_b.ttf")
@@ -88,13 +88,11 @@ func _fl(path: String) -> FontFile:
 		return load(path) as FontFile
 	return null
 
-func _build_fonts(name: String) -> void:
+func font_pair(name: String) -> Array:
 	var tj := font as FontFile
 	var tjb := font_black as FontFile
 	if tj == null:
-		return
-	tj.fallbacks = [symbols]
-	tjb.fallbacks = [symbols]
+		return [font, font_black]
 	var r: Font = tj
 	var b: Font = tjb
 	match name:
@@ -113,6 +111,18 @@ func _build_fonts(name: String) -> void:
 		"naskh":
 			r = _chain(F_ROBOTO_R, [F_NASKH_R, tj])
 			b = _chain(F_ROBOTO_B, [F_NASKH_B, tjb])
+	return [r, b]
+
+func _build_fonts(name: String) -> void:
+	var tj := font as FontFile
+	var tjb := font_black as FontFile
+	if tj == null:
+		return
+	tj.fallbacks = [symbols]
+	tjb.fallbacks = [symbols]
+	var pr := font_pair(name)
+	var r: Font = pr[0]
+	var b: Font = pr[1]
 	font = r
 	font_black = b
 	var fi := FontVariation.new()

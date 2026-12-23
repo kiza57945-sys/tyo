@@ -1,4 +1,5 @@
 extends Control
+const KScroll := preload("res://scripts/kscroll.gd")
 ## شاشة الدخول: شعار ZenoChat وزرّان (دخول / حساب جديد)، ثم نموذج اسم المستخدم وكلمة المرور (بلا بريد)
 
 signal done
@@ -24,7 +25,7 @@ func _ready() -> void:
 	for side in ["top", "bottom"]:
 		margin.add_theme_constant_override("margin_" + side, 40)
 	add_child(margin)
-	var scroll := ScrollContainer.new()
+	var scroll := KScroll.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	margin.add_child(scroll)
 	var col := VBoxContainer.new()

@@ -1,4 +1,5 @@
 extends Control
+const KScroll := preload("res://scripts/kscroll.gd")
 ## ملفي الشخصي: صورتي واسمي وتسجيل الخروج
 
 const Photo := preload("res://scripts/photo.gd")
@@ -37,7 +38,7 @@ func _ready() -> void:
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(t)
 
-	var scroll := ScrollContainer.new()
+	var scroll := KScroll.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	col.add_child(scroll)

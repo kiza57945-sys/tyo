@@ -65,9 +65,9 @@ func _ready() -> void:
 	var hint := UI.label("اضغط على ثيم لتطبيقه", 22, UI.MUTED)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(hint)
-	var sc := ScrollContainer.new()
+	var sc := preload("res://scripts/kscroll.gd").new()
+	sc.horizontal = true
 	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	col.add_child(sc)
 	var row := HBoxContainer.new()
 	row.layout_direction = Control.LAYOUT_DIRECTION_LTR
