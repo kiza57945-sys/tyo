@@ -70,18 +70,23 @@ func apply_theme(name: String) -> void:
 
 const FONT_NAMES := {"wa": "واتساب (افتراضي)", "cairo": "القاهرة", "almarai": "المراعي", "readex": "ريدكس", "naskh": "نسخ كلاسيكي", "tajawal": "تجوال (القديم)"}
 const FONT_ORDER := ["wa", "cairo", "almarai", "readex", "naskh", "tajawal"]
-const F_NOTO_R := preload("res://fonts/f/noto_r.ttf")
-const F_NOTO_B := preload("res://fonts/f/noto_b.ttf")
-const F_ROBOTO_R := preload("res://fonts/f/roboto_r.ttf")
-const F_ROBOTO_B := preload("res://fonts/f/roboto_b.ttf")
-const F_CAIRO_R := preload("res://fonts/f/cairo_r.ttf")
-const F_CAIRO_B := preload("res://fonts/f/cairo_b.ttf")
-const F_ALMARAI_R := preload("res://fonts/f/almarai_r.ttf")
-const F_ALMARAI_B := preload("res://fonts/f/almarai_b.ttf")
-const F_READEX_R := preload("res://fonts/f/readex_r.ttf")
-const F_READEX_B := preload("res://fonts/f/readex_b.ttf")
-const F_NASKH_R := preload("res://fonts/f/naskh_r.ttf")
-const F_NASKH_B := preload("res://fonts/f/naskh_b.ttf")
+var F_NOTO_R: FontFile = _fl("res://fonts/f/noto_r.ttf")
+var F_NOTO_B: FontFile = _fl("res://fonts/f/noto_b.ttf")
+var F_ROBOTO_R: FontFile = _fl("res://fonts/f/roboto_r.ttf")
+var F_ROBOTO_B: FontFile = _fl("res://fonts/f/roboto_b.ttf")
+var F_CAIRO_R: FontFile = _fl("res://fonts/f/cairo_r.ttf")
+var F_CAIRO_B: FontFile = _fl("res://fonts/f/cairo_b.ttf")
+var F_ALMARAI_R: FontFile = _fl("res://fonts/f/almarai_r.ttf")
+var F_ALMARAI_B: FontFile = _fl("res://fonts/f/almarai_b.ttf")
+var F_READEX_R: FontFile = _fl("res://fonts/f/readex_r.ttf")
+var F_READEX_B: FontFile = _fl("res://fonts/f/readex_b.ttf")
+var F_NASKH_R: FontFile = _fl("res://fonts/f/naskh_r.ttf")
+var F_NASKH_B: FontFile = _fl("res://fonts/f/naskh_b.ttf")
+
+func _fl(path: String) -> FontFile:
+	if ResourceLoader.exists(path):
+		return load(path) as FontFile
+	return null
 
 func _build_fonts(name: String) -> void:
 	var tj := font as FontFile
@@ -120,10 +125,13 @@ func _build_fonts(name: String) -> void:
 	font_mono = sm
 
 func _chain(first: FontFile, rest: Array) -> Font:
+	if first == null:
+		return font
 	var f := first.duplicate() as FontFile
 	var fb: Array[Font] = []
 	for x in rest:
-		fb.append(x)
+		if x != null:
+			fb.append(x)
 	fb.append(symbols)
 	f.fallbacks = fb
 	return f
