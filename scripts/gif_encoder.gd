@@ -104,13 +104,13 @@ static func _palette(imgs: Array) -> Dictionary:
 				mn[j] = mini(mn[j], c3[j])
 				mx[j] = maxi(mx[j], c3[j])
 		var ch := 0
-		var rg := mx[0] - mn[0]
+		var rg: int = mx[0] - mn[0]
 		if mx[1] - mn[1] > rg:
 			ch = 1
 			rg = mx[1] - mn[1]
 		if mx[2] - mn[2] > rg:
 			ch = 2
-		var sh := [10, 5, 0][ch]
+		var sh: int = [10, 5, 0][ch]
 		box.sort_custom(func(a, b): return ((a >> sh) & 31) < ((b >> sh) & 31))
 		var tot := 0
 		for k in box:
