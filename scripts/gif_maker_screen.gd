@@ -18,6 +18,13 @@ var _t := 0.0
 var _i := 0
 var _dir := 1
 var busy := false
+signal send_gif(bytes: PackedByteArray)
+var seed_text := ""
+var can_send := false
+var txt: LineEdit
+var tstyle := 0
+var tstyle_btn: Button
+const TSTYLES := ["كتابة حرفاً حرفاً", "ألوان متوهجة", "نبض", "نص متحرك (شريط)"]
 
 func _ready() -> void:
 	var bg := ColorRect.new()
@@ -61,7 +68,16 @@ func _ready() -> void:
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(info)
-	body.add_child(UI.button("إضافة صور من الجهاز", _add, "gold", "image"))
+	txt = UI.field("اكتب نصاً لتحويله إلى GIF")
+	txt.text = seed_text
+	txt.max_length = 120
+	body.add_child(txt)
+	tstyle_btn = UI.button("", func():
+		tstyle = (tstyle + 1) % TSTYLES.size()
+		_refresh(), "soft", "settings")
+	body.add_child(tstyle_btn)
+	body.add_child(UI.button("توليد GIF من النص ✍️", _from_text, "gold", "sparkles"))
+	body.add_child(UI.button("أو: إضافة صور من الجهاز", _add, "soft", "image"))
 	thumbs = GridContainer.new()
 	thumbs.columns = 4
 	thumbs.add_theme_constant_override("h_separation", 8)
@@ -83,6 +99,7 @@ func _ready() -> void:
 	_refresh()
 
 func _refresh() -> void:
+	tstyle_btn.text = "نمط النص: " + TSTYLES[tstyle]
 	spd_btn.text = "السرعة: " + str(SPEEDS[speed][1])
 	pp_btn.text = "ذهاب وإياب: " + ("مفعّل" if pingpong else "متوقف")
 	for ch in thumbs.get_children():
@@ -141,6 +158,77 @@ func _add() -> void:
 					tex.append(ImageTexture.create_from_image(im))
 			_refresh())
 
+const PALETTE := [Color("#0b1020"), Color("#1b0f2e"), Color("#06241f"), Color("#2a1208")]
+
+func _from_text() -> void:
+	var t := txt.text.strip_edges()
+	if t == "":
+		UI.toast("اكتب نصاً أولاً")
+		return
+	if busy:
+		return
+	busy = true
+	info.text = "جارٍ رسم الإطارات…"
+	var vp := SubViewport.new()
+	vp.size = Vector2i(256, 256)
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(vp)
+	var bgc := ColorRect.new()
+	bgc.color = PALETTE[randi() % PALETTE.size()]
+	bgc.size = Vector2(256, 256)
+	vp.add_child(bgc)
+	var lb := Label.new()
+	lb.theme = UI.theme
+	lb.text = t
+	lb.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lb.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lb.size = Vector2(232, 232)
+	lb.position = Vector2(12, 12)
+	var fs := clampi(int(70.0 - t.length() * 1.1), 28, 70)
+	lb.add_theme_font_size_override("font_size", fs)
+	lb.add_theme_color_override("font_color", Color.WHITE)
+	vp.add_child(lb)
+	frames.clear()
+	tex.clear()
+	var n := 14
+	if tstyle == 0:
+		n = clampi(t.length(), 6, 26) + 5
+	elif tstyle == 3:
+		var f: Font = lb.get_theme_font("font")
+		lb.autowrap_mode = TextServer.AUTOWRAP_OFF
+		lb.add_theme_font_size_override("font_size", 64)
+		lb.size = Vector2(4000, 232)
+		lb.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		n = 22
+	var tw := 0.0
+	if tstyle == 3:
+		tw = (lb.get_theme_font("font") as Font).get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x
+	for i in n:
+		var k := float(i) / float(n)
+		match tstyle:
+			0:
+				lb.visible_ratio = clampf(float(i + 1) / float(n - 4), 0.0, 1.0)
+			1:
+				lb.add_theme_color_override("font_color", Color.from_hsv(k, 0.55, 1.0))
+				bgc.color = Color.from_hsv(fmod(k + 0.5, 1.0), 0.6, 0.18)
+			2:
+				lb.pivot_offset = lb.size / 2.0
+				var sc := 0.85 + 0.25 * (0.5 + 0.5 * sin(k * TAU))
+				lb.scale = Vector2(sc, sc)
+			3:
+				lb.position.x = 256.0 - k * (256.0 + tw)
+		await RenderingServer.frame_post_draw
+		await RenderingServer.frame_post_draw
+		frames.append(vp.get_texture().get_image())
+	vp.queue_free()
+	for im in frames:
+		tex.append(ImageTexture.create_from_image(im))
+	busy = false
+	speed = 1 if tstyle != 0 else 1
+	_refresh()
+	info.text = "تم توليد %d إطاراً — اضغط «إنشاء الـ GIF»" % frames.size()
+
 func _load(b: PackedByteArray) -> Image:
 	if b.size() < 8:
 		return null
@@ -182,7 +270,12 @@ func _make() -> void:
 		UI.toast("تعذر الإنشاء")
 		return
 	info.text = "تم! حجم الملف %d كيلوبايت" % (gif.size() / 1024)
-	UI.sheet("GIF جاهز ✨", [
+	var opts := []
+	if can_send:
+		opts.append({"text": "إرسال في هذه المحادثة", "icon": "send", "cb": func():
+			send_gif.emit(gif)
+			queue_free()})
+	opts.append_array([
 		{"text": "حفظ في المعرض", "icon": "download", "cb": func(): _save(gif)},
 		{"text": "اجعله شاشة التحميل", "icon": "sparkles", "cb": func():
 			_write("user://loader.gif", gif)
@@ -191,6 +284,7 @@ func _make() -> void:
 		{"text": "اجعله حركة شاشة الدخول", "icon": "image", "cb": func():
 			_write("user://login.gif", gif)
 			UI.toast("تم تعيينه لشاشة الدخول")}])
+	UI.sheet("GIF جاهز ✨", opts)
 
 func _write(path: String, b: PackedByteArray) -> void:
 	var f := FileAccess.open(path, FileAccess.WRITE)

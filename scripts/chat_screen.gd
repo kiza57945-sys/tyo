@@ -444,6 +444,19 @@ func _send_bot_file(bt: Dictionary) -> void:
 	else:
 		UI.toast("تعذر إنشاء الملف")
 
+func _text_to_gif(t: String) -> void:
+	var g := preload("res://scripts/gif_maker_screen.gd").new()
+	g.seed_text = t.left(120)
+	g.can_send = can_post
+	g.set_anchors_preset(Control.PRESET_FULL_RECT)
+	g.z_index = 100
+	g.send_gif.connect(func(b: PackedByteArray):
+		var f := FileAccess.open("user://send_tmp.gif", FileAccess.WRITE)
+		f.store_buffer(b)
+		f.close()
+		_send_gif("user://send_tmp.gif"))
+	add_child(g)
+
 func _pick_gif() -> void:
 	if not DisplayServer.has_feature(DisplayServer.FEATURE_NATIVE_DIALOG_FILE):
 		UI.toast("اختيار الملفات غير مدعوم على هذا الجهاز")
@@ -1925,6 +1938,7 @@ func _message_menu(m: Dictionary, mine: bool) -> void:
 	if str(m.get("kind", "text")) == "text" and txt != "":
 		items.append({"text": "نسخ النص", "icon": "copy", "cb": func(): DisplayServer.clipboard_set(txt)})
 		items.append({"text": "ترجمة", "icon": "globe", "cb": func(): _translate(txt)})
+		items.append({"text": "تحويل إلى GIF متحرك", "icon": "sparkles", "cb": func(): _text_to_gif(txt)})
 	var role := str(conv.get("my_role", "member"))
 	if mine or role == "owner" or role == "admin" or Api.is_dev():
 		var mid := int(m.id)
