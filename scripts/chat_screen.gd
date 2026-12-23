@@ -1124,6 +1124,7 @@ func _preview(m: Dictionary) -> String:
 		"audio": return "🎤 رسالة صوتية"
 		"file": return "📎 " + str(m.get("body", ""))
 		"poll": return "📊 " + str(m.get("body", ""))
+		"system": return Markup.system_text(m)
 	return str(m.get("body", "")).replace("\n", " ")
 
 func _set_ctx(text: String) -> void:
@@ -1391,6 +1392,8 @@ func _bubble(m: Dictionary) -> Control:
 	var grouped: bool = str(conv.get("kind", "direct")) != "direct"
 	var prof = m.get("profiles", null)
 	var kind := str(m.get("kind", "text"))
+	if kind == "system":
+		return _system_row(m)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	var spacer := Control.new()
@@ -1475,6 +1478,20 @@ func _buttons_view(m: Dictionary) -> Control:
 		col.add_child(h)
 	return col
 
+func _system_row(m: Dictionary) -> Control:
+	var row := CenterContainer.new()
+	var pc := PanelContainer.new()
+	var st := UI.box(Color(0, 0, 0, 0.28), 18)
+	st.set_content_margin_all(10)
+	pc.add_theme_stylebox_override("panel", st)
+	var l := UI.label(Markup.system_text(m), 20, UI.MUTED)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.custom_minimum_size.x = 420
+	pc.add_child(l)
+	row.add_child(pc)
+	return row
+
 func _bubble_content(m: Dictionary, mine: bool, grouped: bool, prof, kind: String) -> Control:
 	var bubble := PanelContainer.new()
 	bubble.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -1548,11 +1565,41 @@ func _bubble_content(m: Dictionary, mine: bool, grouped: bool, prof, kind: Strin
 		inner.add_child(fb)
 		body_text = ""
 	if body_text != "" and not (kind == "image" and body_text == ""):
-		var body := UI.label(body_text, 26, UI.INK if mine else UI.TEXT)
-		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		var want := UI.font.get_string_size(body_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x + 26.0
-		body.custom_minimum_size.x = clampf(want, 40.0, 470.0 if kind == "text" else 440.0)
-		inner.add_child(body)
+		var tcol: Color = UI.INK if mine else UI.TEXT
+		var want := UI.font.get_string_size(Markup.strip(body_text), HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x + 26.0
+		var maxw := 470.0 if kind == "text" else 440.0
+		if kind == "text" and Markup.has_markup(body_text):
+			var rt := RichTextLabel.new()
+			rt.bbcode_enabled = true
+			rt.fit_content = true
+			rt.scroll_active = false
+			rt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			rt.mouse_filter = Control.MOUSE_FILTER_PASS
+			rt.add_theme_font_size_override("normal_font_size", 26)
+			rt.add_theme_font_size_override("bold_font_size", 26)
+			rt.add_theme_font_size_override("italics_font_size", 26)
+			rt.add_theme_font_size_override("bold_italics_font_size", 26)
+			rt.add_theme_font_size_override("mono_font_size", 24)
+			rt.add_theme_color_override("default_color", tcol)
+			rt.add_theme_font_override("normal_font", UI.font)
+			rt.add_theme_font_override("bold_font", UI.font_black)
+			rt.add_theme_font_override("italics_font", UI.font_italic)
+			rt.add_theme_font_override("bold_italics_font", UI.font_italic)
+			rt.add_theme_font_override("mono_font", UI.font_mono)
+			rt.text = Markup.to_bbcode(body_text, false, tcol)
+			rt.meta_clicked.connect(func(meta):
+				var ms := str(meta)
+				if ms == "spoiler":
+					rt.text = Markup.to_bbcode(body_text, true, tcol)
+				elif ms.begins_with("http"):
+					OS.shell_open(ms))
+			rt.custom_minimum_size.x = clampf(want, 40.0, maxw)
+			inner.add_child(rt)
+		else:
+			var body := UI.label(body_text, 26, tcol)
+			body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			body.custom_minimum_size.x = clampf(want, 40.0, maxw)
+			inner.add_child(body)
 	if kind == "poll":
 		var pb := VBoxContainer.new()
 		pb.add_theme_constant_override("separation", 6)

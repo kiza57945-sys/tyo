@@ -21,8 +21,10 @@ const DANGER := Color("ff5d6c")
 const TONES := ["2f8cff", "27c4f5", "7c6cf0", "e0607e", "3aa981", "f0883e", "b05fd6", "4f8ea8"]
 
 var theme: Theme
-var font: FontFile = preload("res://fonts/ui.ttf")
-var font_black: FontFile = preload("res://fonts/ui_black.ttf")
+var font: Font = preload("res://fonts/ui.ttf")
+var font_black: Font = preload("res://fonts/ui_black.ttf")
+var font_italic: Font
+var font_mono: Font
 var symbols: FontFile = preload("res://fonts/main.ttf")
 var _flipped := {}
 
@@ -67,8 +69,29 @@ func apply_theme(name: String) -> void:
 	_build_theme()
 
 func _ready() -> void:
-	font.fallbacks = [symbols]
-	font_black.fallbacks = [symbols]
+	# خط النظام (Roboto / Noto Sans Arabic) مثل واتساب، وTajawal احتياطي
+	var tj := font as FontFile
+	var tjb := font_black as FontFile
+	tj.fallbacks = [symbols]
+	tjb.fallbacks = [symbols]
+	var sf := SystemFont.new()
+	sf.font_names = PackedStringArray(["sans-serif", "Roboto", "Noto Sans Arabic"])
+	sf.fallbacks = [tj]
+	var sb := SystemFont.new()
+	sb.font_names = sf.font_names
+	sb.font_weight = 700
+	sb.fallbacks = [tjb]
+	var si := SystemFont.new()
+	si.font_names = sf.font_names
+	si.font_italic = true
+	si.fallbacks = [tj]
+	var sm := SystemFont.new()
+	sm.font_names = PackedStringArray(["monospace", "Roboto Mono", "Droid Sans Mono"])
+	sm.fallbacks = [tj]
+	font = sf
+	font_black = sb
+	font_italic = si
+	font_mono = sm
 	_apply_colors(str(pref("theme", "ocean")))
 	_build_theme()
 

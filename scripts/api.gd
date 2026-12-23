@@ -391,6 +391,7 @@ func conv_from_row(c: Dictionary) -> Dictionary:
 		match lk:
 			"image": last = "📷 صورة"
 			"sticker": last = "🙂 ملصق"
+			"system": last = "ℹ️ " + Markup.system_text({"body": str(c.get("last_body", "")), "profiles": null})
 			"audio": last = "🎤 رسالة صوتية"
 			"file": last = "📎 " + str(c.get("last_body", "ملف"))
 			_: last = str(c.get("last_body", ""))
