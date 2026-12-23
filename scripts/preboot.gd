@@ -7,6 +7,9 @@ const PACK := "user://update.pck"
 const STATE := "user://update_state.cfg"
 
 func _init() -> void:
+	# رمز الـ APK الأصلي (قبل أن يغيّر update.pck ملف version.txt)
+	var vf := FileAccess.open("res://version.txt", FileAccess.READ)
+	ProjectSettings.set_setting("zeno/apk_code", int(vf.get_as_text().strip_edges()) if vf != null else 0)
 	var cf := ConfigFile.new()
 	cf.load(STATE)
 	if FileAccess.file_exists(PACK):
@@ -18,6 +21,9 @@ func _init() -> void:
 			cf.save(STATE)
 			ok = ProjectSettings.load_resource_pack(PACK, true)
 		if not ok:
+			# حزمة فشل إقلاعها: نتذكرها كي لا يعيد تنزيلها في حلقة
+			if pending and want != "":
+				cf.set_value("s", "bad_sha", want)
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(PACK))
 			cf.set_value("s", "pending", false)
 			cf.set_value("s", "sha256", "")

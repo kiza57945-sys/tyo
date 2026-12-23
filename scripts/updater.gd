@@ -5,6 +5,10 @@ extends RefCounted
 const BASE := "https://github.com/kiza57945-sys/tyo/releases/latest/download/"
 const PACK := "user://update.pck"
 const STATE := "user://update_state.cfg"
+const APK_URL := BASE + "ZenoChat.apk"
+
+## true إن كان الـ APK المثبّت أقدم من الحد الأدنى الذي تحتاجه التحديثات الحالية
+static var apk_outdated := false
 
 ## يُستدعى بعد نجاح الإقلاع: يلغي علامة «قيد التجربة»
 static func mark_boot_ok() -> void:
@@ -24,12 +28,15 @@ static func check(host: Node) -> bool:
 		return false
 	var code := int(info.get("code", 0))
 	var sha := str(info.get("sha256", ""))
+	apk_outdated = Api.apk_code() < int(info.get("min_apk", 0))
 	if code <= Api.app_code() or sha.length() != 64:
 		return false
 	var cf := ConfigFile.new()
 	cf.load(STATE)
 	if str(cf.get_value("s", "sha256", "")) == sha:
 		return false  # نُزّل مسبقاً وينتظر إعادة التشغيل
+	if str(cf.get_value("s", "bad_sha", "")) == sha:
+		return false  # هذه الحزمة فشل إقلاعها سابقاً على هذا الجهاز
 	var data := await _fetch(host, BASE + "update.pck")
 	if data.size() < 1000:
 		return false

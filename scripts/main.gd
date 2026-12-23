@@ -72,6 +72,9 @@ func _pull_update() -> void:
 	_last_pull = Time.get_unix_time_from_system()
 	var got := await Updater.check(self)
 	_pulling = false
+	if Updater.apk_outdated and Time.get_unix_time_from_system() - float(UI.pref("apk_nag", 0)) > 86400.0:
+		UI.set_pref("apk_nag", Time.get_unix_time_from_system())
+		UI.confirm("نسخة جديدة من التطبيق متاحة فيها إصلاحات مهمة (الإشعارات والروابط وغيرها). حمّلها وثبّتها فوق الحالية، بياناتك تبقى كما هي.", "تحميل النسخة الجديدة", func(): OS.shell_open(Updater.APK_URL), true)
 	if got:
 		UI.confirm("تم تنزيل تحديث جديد ✨ أعد تشغيل التطبيق لتطبيقه الآن.", "إعادة التشغيل", func(): get_tree().quit(), false)
 

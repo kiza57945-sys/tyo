@@ -1140,6 +1140,10 @@ func download(url: String) -> PackedByteArray:
 # ---------------------------------------------------------------- التحديثات
 
 ## رقم البناء الحالي (يكتبه CI في version.txt)
+## رمز نسخة الـ APK المثبّتة (0 = APK قديم جداً لا يسجّله)
+func apk_code() -> int:
+	return int(ProjectSettings.get_setting("zeno/apk_code", 0))
+
 func app_code() -> int:
 	var f := FileAccess.open("res://version.txt", FileAccess.READ)
 	return int(f.get_as_text().strip_edges()) if f != null else 0

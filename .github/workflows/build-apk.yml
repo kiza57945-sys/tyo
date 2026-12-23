@@ -102,7 +102,8 @@ jobs:
         run: |
           godot --headless --export-pack "AndroidUpdate" build/update.pck || godot --headless --export-pack "Android" build/update.pck
           SHA=$(sha256sum build/update.pck | cut -d' ' -f1)
-          echo "{\"code\": ${{ github.run_number }}, \"sha256\": \"$SHA\"}" > build/update.json
+          MINAPK=$(cat ci/min_apk.txt 2>/dev/null || echo 0)
+          echo "{\"code\": ${{ github.run_number }}, \"sha256\": \"$SHA\", \"min_apk\": $MINAPK}" > build/update.json
           cat build/update.json; ls -la build
 
       - name: Publish update pack now (before the slow APK build)
