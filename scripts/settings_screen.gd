@@ -52,6 +52,7 @@ func _ready() -> void:
 	_row(list, "key", "الحساب", "البريد، رمز الاسترداد، تسجيل الخروج", _account)
 	_row(list, "message-square", "الدردشات", "خلفية المحادثات", _chats)
 	_row(list, "palette", "الشكل", "الثيم والألوان", _theme_menu)
+	_row(list, "file-text", "الخط", UI.FONT_NAMES[str(UI.pref("font", "wa"))], _font_menu)
 	_row(list, "bell", "الإشعارات", "الصوت والاهتزاز", _notif)
 	_row(list, "settings", "التخزين والبيانات", "مسح الذاكرة المؤقتة", _storage)
 	_row(list, "globe", "لغة التطبيق", I18n.LANGS[I18n.lang()], _lang_menu)
@@ -141,6 +142,17 @@ func _theme_menu() -> void:
 	tp.set_anchors_preset(Control.PRESET_FULL_RECT)
 	tp.z_index = 160
 	add_child(tp)
+
+func _font_menu() -> void:
+	var cur := str(UI.pref("font", "wa"))
+	var items := []
+	for k in UI.FONT_ORDER:
+		var key: String = k
+		items.append({"text": UI.FONT_NAMES[key] + ("  ✓" if cur == key else ""), "icon": "file-text", "cb": func():
+			UI.set_font_choice(key)
+			UI.toast("تم تغيير الخط")
+			get_tree().reload_current_scene()})
+	UI.sheet("اختر الخط", items)
 
 func _notif() -> void:
 	var snd := bool(UI.pref("sound", true))

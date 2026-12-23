@@ -68,30 +68,71 @@ func apply_theme(name: String) -> void:
 	_apply_colors(name)
 	_build_theme()
 
-func _ready() -> void:
-	# خط النظام (Roboto / Noto Sans Arabic) مثل واتساب، وTajawal احتياطي
+const FONT_NAMES := {"wa": "واتساب (افتراضي)", "cairo": "القاهرة", "almarai": "المراعي", "readex": "ريدكس", "naskh": "نسخ كلاسيكي", "tajawal": "تجوال (القديم)"}
+const FONT_ORDER := ["wa", "cairo", "almarai", "readex", "naskh", "tajawal"]
+const F_NOTO_R := preload("res://fonts/f/noto_r.ttf")
+const F_NOTO_B := preload("res://fonts/f/noto_b.ttf")
+const F_ROBOTO_R := preload("res://fonts/f/roboto_r.ttf")
+const F_ROBOTO_B := preload("res://fonts/f/roboto_b.ttf")
+const F_CAIRO_R := preload("res://fonts/f/cairo_r.ttf")
+const F_CAIRO_B := preload("res://fonts/f/cairo_b.ttf")
+const F_ALMARAI_R := preload("res://fonts/f/almarai_r.ttf")
+const F_ALMARAI_B := preload("res://fonts/f/almarai_b.ttf")
+const F_READEX_R := preload("res://fonts/f/readex_r.ttf")
+const F_READEX_B := preload("res://fonts/f/readex_b.ttf")
+const F_NASKH_R := preload("res://fonts/f/naskh_r.ttf")
+const F_NASKH_B := preload("res://fonts/f/naskh_b.ttf")
+
+func _build_fonts(name: String) -> void:
 	var tj := font as FontFile
 	var tjb := font_black as FontFile
+	if tj == null:
+		return
 	tj.fallbacks = [symbols]
 	tjb.fallbacks = [symbols]
-	var sf := SystemFont.new()
-	sf.font_names = PackedStringArray(["sans-serif", "Roboto", "Noto Sans Arabic"])
-	sf.fallbacks = [tj]
-	var sb := SystemFont.new()
-	sb.font_names = sf.font_names
-	sb.font_weight = 700
-	sb.fallbacks = [tjb]
-	var si := SystemFont.new()
-	si.font_names = sf.font_names
-	si.font_italic = true
-	si.fallbacks = [tj]
+	var r: Font = tj
+	var b: Font = tjb
+	match name:
+		"wa":
+			r = _chain(F_ROBOTO_R, [F_NOTO_R, tj])
+			b = _chain(F_ROBOTO_B, [F_NOTO_B, tjb])
+		"cairo":
+			r = _chain(F_CAIRO_R, [tj])
+			b = _chain(F_CAIRO_B, [tjb])
+		"almarai":
+			r = _chain(F_ALMARAI_R, [F_ROBOTO_R, tj])
+			b = _chain(F_ALMARAI_B, [F_ROBOTO_B, tjb])
+		"readex":
+			r = _chain(F_READEX_R, [F_ROBOTO_R, tj])
+			b = _chain(F_READEX_B, [F_ROBOTO_B, tjb])
+		"naskh":
+			r = _chain(F_ROBOTO_R, [F_NASKH_R, tj])
+			b = _chain(F_ROBOTO_B, [F_NASKH_B, tjb])
+	font = r
+	font_black = b
+	var fi := FontVariation.new()
+	fi.base_font = r
+	fi.variation_transform = Transform2D(Vector2(1, 0), Vector2(0.2, 1), Vector2.ZERO)
+	font_italic = fi
 	var sm := SystemFont.new()
 	sm.font_names = PackedStringArray(["monospace", "Roboto Mono", "Droid Sans Mono"])
-	sm.fallbacks = [tj]
-	font = sf
-	font_black = sb
-	font_italic = si
+	sm.fallbacks = [r]
 	font_mono = sm
+
+func _chain(first: FontFile, rest: Array) -> Font:
+	var f := first.duplicate() as FontFile
+	var fb: Array[Font] = []
+	for x in rest:
+		fb.append(x)
+	fb.append(symbols)
+	f.fallbacks = fb
+	return f
+
+func set_font_choice(name: String) -> void:
+	set_pref("font", name)
+
+func _ready() -> void:
+	_build_fonts(str(pref("font", "wa")))
 	_apply_colors(str(pref("theme", "ocean")))
 	_build_theme()
 
