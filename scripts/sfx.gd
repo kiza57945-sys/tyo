@@ -24,22 +24,40 @@ static func _tone(notes: Array, vol := 0.5) -> AudioStreamWAV:
 		var st := int(float(n[1]) * rate / 1000.0)
 		var cnt := int(float(n[2]) * rate / 1000.0)
 		var k := 5.5 / (float(n[2]) / 1000.0)  # سرعة التلاشي
+		var kind: int = int(n[3]) if n.size() > 3 else 0
+		var ph := 0.0
 		for i in cnt:
 			var t := float(i) / rate
-			var atk := minf(t / 0.006, 1.0)
-			var env := atk * exp(-k * t * 0.55)
-			var v := sin(TAU * hz * t) + 0.22 * sin(TAU * hz * 2.0 * t) * exp(-k * t) + 0.07 * sin(TAU * hz * 3.01 * t) * exp(-2.0 * k * t)
+			var atk := minf(t / 0.004, 1.0)
+			var v := 0.0
+			if kind == 1:
+				# انزلاق صوتي صاعد (ويش) بدل نغمة ثابتة
+				var u := float(i) / float(cnt)
+				ph += TAU * lerpf(hz * 0.55, hz, u * u) / rate
+				v = sin(ph) * sin(PI * u) * 1.1
+				buf[st + i] += v * atk
+				continue
+			if kind == 2:
+				# نقرة ناعمة (بوب): نغمة تهبط بسرعة
+				ph += TAU * (hz * (1.0 + 1.6 * exp(-t * 90.0))) / rate
+				buf[st + i] += sin(ph) * exp(-t * 70.0) * atk * 1.3
+				continue
+			# جرس زجاجي FM: مُعدِّل بنسبة 3.5 ودليل يتلاشى فيعطي لمعاناً ثم نعومة
+			var env := atk * exp(-k * t * 0.5)
+			var idx := 2.2 * exp(-k * t * 1.3)
+			v = sin(TAU * hz * t + idx * sin(TAU * hz * 3.5 * t)) + 0.3 * sin(TAU * hz * 2.0 * t) * exp(-k * t)
 			buf[st + i] += v * env
 	# صدى خفيف
-	var d := int(rate * 0.075)
-	for i in range(d, buf.size()):
-		buf[i] += buf[i - d] * 0.22
+	for ec in [[0.06, 0.24], [0.13, 0.14]]:
+		var d := int(rate * float(ec[0]))
+		for i in range(buf.size() - 1, d - 1, -1):
+			buf[i] += buf[i - d] * float(ec[1])
 	# مرشّح تمرير منخفض ليكون الصوت مريحاً
 	var prev := 0.0
 	var data := PackedByteArray()
 	data.resize(buf.size() * 2)
 	for i in buf.size():
-		prev += (buf[i] - prev) * 0.55
+		prev += (buf[i] - prev) * 0.7
 		var fade := minf(float(buf.size() - i) / 400.0, 1.0)
 		var sv := int(clampf(prev * vol * 0.6 * fade, -1.0, 1.0) * 32000.0)
 		data.encode_s16(i * 2, sv)
@@ -55,11 +73,11 @@ static func _stream(name: String) -> AudioStreamWAV:
 		return _cache[name]
 	var s: AudioStreamWAV
 	match name:
-		"tap": s = _tone([[1318.5, 0, 55]], 0.32)
-		"send": s = _tone([[659.3, 0, 90], [987.8, 70, 150]], 0.5)
-		"recv": s = _tone([[783.99, 0, 110], [1046.5, 95, 220]], 0.55)
-		"ok": s = _tone([[523.25, 0, 120], [659.25, 90, 120], [783.99, 180, 260]], 0.5)
-		"err": s = _tone([[392.0, 0, 130], [293.66, 110, 260]], 0.5)
+		"tap": s = _tone([[620.0, 0, 45, 2]], 0.4)
+		"send": s = _tone([[1100.0, 0, 130, 1], [1568.0, 95, 260]], 0.42)
+		"recv": s = _tone([[1174.7, 0, 160], [1568.0, 120, 340], [2349.3, 130, 200]], 0.4)
+		"ok": s = _tone([[1046.5, 0, 150], [1318.5, 85, 150], [1568.0, 170, 170], [2093.0, 255, 380]], 0.4)
+		"err": s = _tone([[330.0, 0, 190, 1], [220.0, 120, 300]], 0.45)
 		_: s = _tone([[1000, 0, 50]], 0.3)
 	_cache[name] = s
 	return s
