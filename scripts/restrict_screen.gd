@@ -164,7 +164,7 @@ func _big_btn(text: String, cb: Callable, primary: bool) -> Button:
 		b.add_theme_stylebox_override(n, s)
 	for n in ["hover", "pressed"]:
 		b.add_theme_stylebox_override(n, s2)
-	var fc := Color.WHITE if primary else _pal.dark
+	var fc: Color = Color.WHITE if primary else _pal.dark
 	for n in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		b.add_theme_color_override(n, fc)
 	b.pressed.connect(cb)
