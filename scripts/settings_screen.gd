@@ -5,6 +5,7 @@ const KScroll := preload("res://scripts/kscroll.gd")
 
 signal closed
 signal logged_out
+signal account_switched
 signal open_profile
 signal open_bots
 signal open_dev
@@ -116,12 +117,27 @@ func _filter(q: String) -> void:
 		r.node.visible = needle == "" or str(r.text).contains(needle)
 
 func _account() -> void:
-	UI.sheet("الحساب", [
+	var others := []
+	for e in Api.accounts():
+		if str(e.get("id", "")) != str(Api.me.get("id", "")):
+			var uid := str(e.id)
+			others.append({"text": "التبديل إلى %s (@%s)" % [str(e.get("name", "")), str(e.get("username", ""))], "icon": "user", "cb": func():
+				UI.toast("جارٍ التبديل…")
+				if await Api.switch_account(uid):
+					account_switched.emit()
+				else:
+					UI.toast("انتهت جلسة هذا الحساب، سجّل دخوله من جديد")
+					logged_out.emit()})
+	others.append({"text": "إضافة حساب آخر", "icon": "user-plus", "cb": func():
+		Api.park_account()
+		logged_out.emit()})
+	var base := [
 		{"text": "البريد الإلكتروني", "icon": "link", "cb": func(): AccountFlow.link_email(self)},
 		{"text": "رمز استرداد الحساب", "icon": "shield-check", "cb": func(): AccountFlow.make_code(self)},
 		{"text": "تسجيل الخروج", "icon": "log-out", "danger": true, "cb": func():
 			Api.logout()
-			logged_out.emit()}])
+			logged_out.emit()}]
+	UI.sheet("الحساب", others + base)
 
 func _chats() -> void:
 	UI.sheet("الدردشات", [

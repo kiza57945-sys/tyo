@@ -253,6 +253,7 @@ func _take_tokens(data) -> bool:
 	access = data.access_token
 	refresh_token = data.get("refresh_token", "")
 	_save_session()
+	_acc_update()
 	return true
 
 func refresh() -> bool:
@@ -262,7 +263,76 @@ func refresh() -> bool:
 		return true
 	return false
 
+# ---------------------------------------------------------------- حسابات متعددة
+const ACC_FILE := "user://accounts.json"
+
+func accounts() -> Array:
+	var f := FileAccess.open(ACC_FILE, FileAccess.READ)
+	if f:
+		var d = JSON.parse_string(f.get_as_text())
+		if typeof(d) == TYPE_ARRAY:
+			return d
+	return []
+
+func _acc_save(a: Array) -> void:
+	var f := FileAccess.open(ACC_FILE, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify(a))
+
+## يحدّث/يضيف الحساب الحالي في القائمة (يُستدعى كلما تغيّر رمز التحديث)
+func _acc_update() -> void:
+	if me.is_empty() or refresh_token == "":
+		return
+	var a := accounts()
+	var e := {"id": str(me.get("id", "")), "username": str(me.get("username", "")), "name": str(me.get("display_name", "")), "refresh": refresh_token}
+	for i in a.size():
+		if str(a[i].get("id", "")) == e.id:
+			a[i] = e
+			_acc_save(a)
+			return
+	a.append(e)
+	_acc_save(a)
+
+func _acc_remove(uid: String) -> void:
+	var a := accounts().filter(func(x): return str(x.get("id", "")) != uid)
+	_acc_save(a)
+
+func _wipe_local() -> void:
+	BgNotify.stop()
+	DirAccess.remove_absolute("user://convs.json")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(ME_CACHE))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(OB_FILE))
+	_ob.clear()
+	_rc_clear()
+	access = ""
+	refresh_token = ""
+	me = {}
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SESSION_FILE))
+
+## الانتقال لحساب محفوظ آخر. يرجع true عند النجاح
+func switch_account(uid: String) -> bool:
+	var target := {}
+	for e in accounts():
+		if str(e.get("id", "")) == uid:
+			target = e
+	if target.is_empty():
+		return false
+	_acc_update()
+	_wipe_local()
+	refresh_token = str(target.refresh)
+	if await refresh() and await load_me():
+		_acc_update()
+		return true
+	_acc_remove(uid)
+	return false
+
+## الاحتفاظ بالحساب الحالي والذهاب لتسجيل دخول حساب آخر
+func park_account() -> void:
+	_acc_update()
+	_wipe_local()
+
 func logout() -> void:
+	_acc_remove(str(me.get("id", "")))
 	BgNotify.stop()
 	DirAccess.remove_absolute("user://convs.json")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(ME_CACHE))
@@ -329,6 +399,7 @@ func load_me() -> bool:
 		var f := FileAccess.open(ME_CACHE, FileAccess.WRITE)
 		if f:
 			f.store_string(JSON.stringify(me))
+		_acc_update()
 		return true
 	# بلا إنترنت أو خطأ خادم مؤقت: نعمل بالنسخة المحفوظة بدل تسجيل الخروج
 	if r.code == 0 or r.code >= 500:

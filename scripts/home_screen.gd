@@ -453,7 +453,7 @@ func _notification(what: int) -> void:
 
 func refresh() -> void:
 	Api.ob_flush_others("")
-	if busy or tab != 0:
+	if busy or tab != 0 or not is_visible_in_tree() or not get_window().has_focus():
 		return
 	busy = true
 	var fresh: Array = await Api.my_conversations()
@@ -467,8 +467,10 @@ func refresh() -> void:
 	loaded = true
 	if is_instance_valid(loader):
 		loader.queue_free()
+	var before := last_sig
 	show_conversations(fresh)
-	_write_cache(fresh)
+	if last_sig != before:
+		_write_cache(fresh)
 
 ## لا نعيد رسم القائمة إلا إذا تغيّرت البيانات (أسرع وبلا وميض)
 func show_conversations(items: Array) -> void:
