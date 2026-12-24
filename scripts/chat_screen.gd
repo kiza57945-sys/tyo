@@ -1018,6 +1018,9 @@ func _send() -> void:
 	var text := input.text.strip_edges()
 	if text == "":
 		return
+	if Api.restricted_left() > 0:
+		UI.toast("حسابك مقيّد مؤقتاً — يعود الإرسال بعد %d دقيقة" % ceili(Api.restricted_left() / 60.0))
+		return
 	Sfx.send()
 	if edit_id > 0:
 		var eid := edit_id

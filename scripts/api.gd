@@ -6,12 +6,13 @@ const KEY := "sb_publishable_SlVHomOc76kbgTA1xt_XIQ_YdgUGdHJ"
 const EMAIL_DOMAIN := "@users.majlis.app"
 const SESSION_FILE := "user://session.cfg"
 const ME_CACHE := "user://me.json"
-const PROFILE_FIELDS := "id,username,display_name,avatar_url,is_bot,verified,role,bio,banned"
+const PROFILE_FIELDS := "id,username,display_name,avatar_url,is_bot,verified,role,bio,banned,restricted_until,restrict_reason"
 const BOT_FIELDS := "id,username,display_name,avatar_url,is_bot,verified,role,bio,banned,hosted_template"
 const ZENO_USERNAME := "zeno_ai"
 
 var access := ""
 var refresh_token := ""
+var device_limit := false
 var me := {}
 
 # ---------------------------------------------------------------- الطلبات
@@ -355,6 +356,8 @@ func login(username: String, password: String) -> String:
 	if not r.ok or not _take_tokens(r.data):
 		return "حدث خطأ، حاول مرة أخرى"
 	if not await load_me():
+		if device_limit:
+			return "لا يمكن إنشاء أكثر من حسابين على الجهاز نفسه"
 		return "تعذر تحميل حسابك"
 	return ""
 
@@ -394,8 +397,16 @@ func load_me() -> bool:
 		me = r.data[0]
 		# حماية من التحايل على الحظر: ربط الحساب بالجهاز، فأي حساب جديد على جهاز محظور يُحظر
 		var dv = await rpc_data("register_device", {"did": OS.get_unique_id()})
+		device_limit = false
 		if typeof(dv) == TYPE_DICTIONARY and bool(dv.get("banned", false)):
 			me["banned"] = true
+		if typeof(dv) == TYPE_DICTIONARY and bool(dv.get("limit", false)):
+			device_limit = true
+			me = {}
+			access = ""
+			refresh_token = ""
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(SESSION_FILE))
+			return false
 		var f := FileAccess.open(ME_CACHE, FileAccess.WRITE)
 		if f:
 			f.store_string(JSON.stringify(me))
@@ -834,7 +845,36 @@ func send_message(conv: String, body: String, kind := "text", media_path := "", 
 	var r: Dictionary = await call_api(HTTPClient.METHOD_POST, "/rest/v1/messages", payload, ["Prefer: return=representation"])
 	if r.ok and typeof(r.data) == TYPE_ARRAY and r.data.size() > 0:
 		return int(r.data[0].id)
+	if str(r.data).contains("restricted"):
+		await load_me()
+		UI.toast("حسابك مقيّد مؤقتاً ولا يمكنك الإرسال الآن")
 	return 0
+
+## الثواني المتبقية على التقييد (0 إن لم يكن مقيّداً)
+func restricted_left() -> int:
+	var ru := str(me.get("restricted_until", ""))
+	if ru == "" or ru == "null":
+		return 0
+	var left := Time.get_unix_time_from_datetime_string(ru.substr(0, 19)) - Time.get_unix_time_from_system()
+	return maxi(0, int(left))
+
+func dev_set_restrict(uid: String, hrs: int) -> bool:
+	return await rpc_ok("dev_set_restrict", {"target": uid, "hrs": hrs})
+
+## عناصر قائمة المطوّر الخاصة بالتقييد واستثناء الموثّقين
+func dev_extra_items(uid: String, verified: bool, done: Callable) -> Array:
+	var f = await rpc_data("dev_user_flags", {"target": uid})
+	var items := []
+	var restricted := typeof(f) == TYPE_DICTIONARY and str(f.get("restricted_until", "")) != "" and str(f.get("restricted_until", "")) != "null"
+	if restricted:
+		items.append({"text": "رفع التقييد", "icon": "check", "cb": func(): done.call(await dev_set_restrict(uid, 0))})
+	else:
+		items.append({"text": "تقييد ساعة", "icon": "x", "cb": func(): done.call(await dev_set_restrict(uid, 1))})
+		items.append({"text": "تقييد 24 ساعة", "icon": "x", "cb": func(): done.call(await dev_set_restrict(uid, 24))})
+	if verified:
+		var off := typeof(f) == TYPE_DICTIONARY and bool(f.get("no_exempt", false))
+		items.append({"text": "إعادة استثناء الموثّق من الحظر الآلي" if off else "سحب استثناء الموثّق من الحظر الآلي", "icon": "shield-check", "cb": func(): done.call(await rpc_ok("dev_set_exempt", {"target": uid, "val": off}))})
+	return items
 
 ## يطلب من Zeno AI الرد على رسالة (الخادم يقرر إن كانت موجهة له). لا ننتظر النتيجة
 ## يرجع رقم الرسالة التي حدّثها قالب بوت مستضاف (أو 0)

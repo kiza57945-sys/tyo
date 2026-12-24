@@ -320,7 +320,16 @@ func go_auth() -> void:
 			_check_deep_link())  # دعوة وصلت قبل تسجيل الدخول: تُعالَج الآن
 	show_screen(s)
 
+const RestrictScreen := preload("res://scripts/restrict_screen.gd")
+var _restrict_shown := false
+
 func go_home(tab := -1) -> void:
+	if Api.restricted_left() > 0 and not _restrict_shown:
+		_restrict_shown = true
+		var rs := RestrictScreen.new()
+		rs.proceed.connect(func(): go_home(tab))
+		show_screen(rs)
+		return
 	BgNotify.sync()
 	if tab >= 0:
 		home_tab = tab

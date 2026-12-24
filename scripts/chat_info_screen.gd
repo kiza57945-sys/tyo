@@ -340,7 +340,8 @@ func _remove(uid: String) -> void:
 		UI.toast("تعذرت الإزالة")
 
 func _dev_sheet(uid: String, nm: String, verified: bool, banned: bool) -> void:
-	UI.sheet("أدوات المطوّر: " + nm, [
+	var extra: Array = await Api.dev_extra_items(uid, verified, _dev_do)
+	UI.sheet("أدوات المطوّر: " + nm, extra + [
 		{"text": "إلغاء التوثيق" if verified else "توثيق الحساب", "icon": "badge-check", "cb": func(): _dev_do(await Api.dev_set_verified(uid, not verified))},
 		{"text": "رفع الحظر" if banned else "حظر المستخدم", "icon": "ban", "danger": not banned, "cb": func(): _dev_do(await Api.dev_set_banned(uid, not banned))}])
 

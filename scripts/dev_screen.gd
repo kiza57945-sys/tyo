@@ -193,6 +193,7 @@ func _menu(u: Dictionary) -> void:
 	var items := [{"text": "إلغاء التوثيق" if verified else "توثيق الحساب", "icon": "badge-check", "cb": func(): _do(await Api.dev_set_verified(uid, not verified))}]
 	if str(u.get("role", "")) != "developer":
 		items.append({"text": "رفع الحظر" if banned else "حظر المستخدم", "icon": "ban", "danger": not banned, "cb": func(): _do(await Api.dev_set_banned(uid, not banned))})
+		items.append_array(await Api.dev_extra_items(uid, verified, _do))
 	UI.sheet("@" + str(u.username), items)
 
 func _do(ok: bool) -> void:
