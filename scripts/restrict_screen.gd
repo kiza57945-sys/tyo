@@ -4,9 +4,13 @@ extends Control
 signal proceed
 
 var count: Label
+var demo := 0  # >0: معاينة تجريبية بعدّاد وهمي
+var _t0 := 0.0
 var badge: Control
 
 func _ready() -> void:
+	_t0 = Time.get_unix_time_from_system()
+	z_index = 200
 	var bg := ColorRect.new()
 	bg.color = UI.BG
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -42,7 +46,7 @@ func _ready() -> void:
 	t.add_theme_font_override("font", UI.font_black)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	cv.add_child(t)
-	var why := str(Api.me.get("restrict_reason", ""))
+	var why := str(Api.me.get("restrict_reason", "")) if demo <= 0 else "هذه معاينة تجريبية فقط"
 	var d := UI.label("بسبب مخالفة الشروط أو سلوك مشتبه به" + ("\n(" + why + ")" if why != "" and why != "null" else ""), 26, UI.MUTED)
 	d.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -89,7 +93,7 @@ func _draw_badge() -> void:
 	badge.draw_circle(w + Vector2(0, 30), 5, Color("#5a4300"))
 
 func _tick() -> void:
-	var s := Api.restricted_left()
+	var s := Api.restricted_left() if demo <= 0 else maxi(0, demo - int(Time.get_unix_time_from_system() - _t0))
 	count.text = "%02d:%02d:%02d" % [s / 3600, (s % 3600) / 60, s % 60]
 	if s <= 0:
 		proceed.emit()

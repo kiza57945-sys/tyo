@@ -63,6 +63,17 @@ func _ready() -> void:
 			var z := preload("res://scripts/zune_admin_screen.gd").new()
 			z.set_anchors_preset(Control.PRESET_FULL_RECT)
 			add_child(z), "gold", "sparkles"))
+		v.add_child(UI.button("معاينة شاشة التقييد (تجريبي)", func():
+			var r := preload("res://scripts/restrict_screen.gd").new()
+			r.demo = 3600
+			r.set_anchors_preset(Control.PRESET_FULL_RECT)
+			r.proceed.connect(r.queue_free)
+			add_child(r), "soft", "eye"))
+		v.add_child(UI.button("معاينة شاشة الحظر (تجريبي)", func():
+			var b := BanScreen.new()
+			b.set_anchors_preset(Control.PRESET_FULL_RECT)
+			b.logout.connect(b.queue_free)
+			add_child(b), "soft", "ban"))
 	v.add_child(UI.button("طلبات استعادة الحسابات", _open_recovery, "soft", "shield-check"))
 	appeals_btn = UI.button("طلبات مراجعة الحظر", _open_appeals, "soft", "shield")
 	v.add_child(appeals_btn)
