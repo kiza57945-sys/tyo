@@ -134,6 +134,9 @@ export class MajlisBot {
     return rows;
   }
 
+  /** استعلام REST مباشر (للمكتبات المبنية فوق الإطار): await bot.api("/rest/v1/...") */
+  async api(path, opts) { return this.#fetch(path, opts); }
+
   /** يرسل نصاً (opts.buttons اختياري، يُرفق بآخر جزء) */
   async send(conversationId, text, opts = {}) {
     const s = String(text);
