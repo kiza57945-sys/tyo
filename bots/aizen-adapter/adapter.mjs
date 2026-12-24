@@ -104,6 +104,11 @@ export class AizenAdapter {
 
   nameOf(uuid) { return this.unames.get(uuid) ? this.unames.get(uuid) : this.names.get(uuid); }
 
+  /** تسجيل إضافة محمّلة مسبقاً (للتجميع داخل دالة سحابية) */
+  addPlugin(file, h) {
+    if (typeof h === "function" && h.command && !h.disabled) this.plugins.push({ file, h });
+  }
+
   // ------- تحميل الإضافات
   async loadPlugins() {
     const root = path.join(this.dir, "plugins");
@@ -332,7 +337,7 @@ export async function initAizenGlobals(dir, ownerNums = []) {
   global.reply_status ||= { key: { participant: "0@s.whatsapp.net", remoteJid: "status@broadcast", fromMe: false }, message: {}, participant: "0@s.whatsapp.net" };
 }
 
-const isMain = process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
+const isMain = typeof process !== "undefined" && process.argv?.[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
 if (isMain) {
   const dir = process.env.AIZEN_DIR, username = process.env.ZENO_BOT, token = process.env.ZENO_TOKEN;
   if (!dir || !username || !token) {
