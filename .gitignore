@@ -6,3 +6,4 @@ debug.keystore
 node_modules/
 supabase/aizen-runner/dist/
 supabase/aizen-runner/bundle/
+supabase/aizen-runner/node_modules
