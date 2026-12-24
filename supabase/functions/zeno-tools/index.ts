@@ -39,6 +39,35 @@ async function ai(messages: Msg[]): Promise<string> {
   return await Promise.any(fs);
 }
 
+type Img = { bytes: Uint8Array; type: string };
+async function imageFrom(r: Response): Promise<Img | null> {
+  if (!r.ok) return null;
+  const ct = (r.headers.get("content-type") ?? "").split(";")[0];
+  if (ct.startsWith("image/")) {
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    return bytes.byteLength > 5000 ? { bytes, type: ct } : null;
+  }
+  try {
+    const j = await r.json();
+    const first = (j?.images ?? [])[0] ?? j?.image ?? j?.url;
+    if (typeof first !== "string") return null;
+    const m = first.match(/^data:(image\/[a-z+]+);base64,(.+)$/);
+    if (m) return { bytes: Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0)), type: m[1] };
+  } catch (_) { /* no image */ }
+  return null;
+}
+async function genImage(prompt: string): Promise<Img | null> {
+  const q = encodeURIComponent(prompt);
+  const base = "https://api.nezuko-wa.web.id/api/";
+  const tries = ["aiimg/monte-ai-generate-image?prompt=", "aiimg/nanobanana-Create-images?prompt=", "aiimg/fulx-img-create-v1?aspect=1:1&prompt="].map((u) =>
+    fetch(base + u + q, { signal: AbortSignal.timeout(45_000) }).then(imageFrom).then((i) => { if (!i) throw new Error("none"); return i; }));
+  try { return await Promise.any(tries); } catch (_) { return null; }
+}
+function b64(u8: Uint8Array): string {
+  let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   try {
@@ -51,6 +80,16 @@ Deno.serve(async (req) => {
     if (me?.banned) return json({ error: "banned" }, 403);
 
     const since = new Date(Date.now() - 3600_000).toISOString();
+    if (action === "image") {
+      const pr = String(text ?? "").trim().slice(0, 300);
+      if (!pr) return json({ error: "empty" }, 400);
+      const { count: ic } = await admin.from("ai_usage").select("id", { count: "exact", head: true }).eq("user_id", uid).eq("kind", "image").gte("created_at", since);
+      if ((ic ?? 0) >= 10) return json({ error: "limit", text: "وصلت للحد المسموح هذه الساعة ⏳" }, 429);
+      await admin.from("ai_usage").insert({ user_id: uid, kind: "image" });
+      const img = await genImage(pr + ", high quality, centered subject");
+      if (!img) return json({ error: "noimg", text: "تعذّر توليد الصورة، جرّب وصفاً آخر" }, 502);
+      return json({ b64: b64(img.bytes), type: img.type });
+    }
     const { count } = await admin.from("ai_usage").select("id", { count: "exact", head: true }).eq("user_id", uid).eq("kind", "text").gte("created_at", since);
     if ((count ?? 0) >= LIMIT) return json({ error: "limit", text: "وصلت للحد المسموح هذه الساعة ⏳" }, 429);
 

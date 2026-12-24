@@ -24,6 +24,9 @@ var can_send := false
 var txt: LineEdit
 var tstyle := 0
 var tstyle_btn: Button
+var aibtn: Button
+var astyle := 0
+const AFX := ["حركة: تقريب سينمائي", "حركة: اهتزاز", "حركة: نبض", "حركة: تحريك جانبي"]
 const TSTYLES := ["كتابة حرفاً حرفاً", "ألوان متوهجة", "نبض", "نص متحرك (شريط)"]
 
 func _ready() -> void:
@@ -77,6 +80,11 @@ func _ready() -> void:
 		_refresh(), "soft", "settings")
 	body.add_child(tstyle_btn)
 	body.add_child(UI.button("توليد GIF من النص ✍️", _from_text, "gold", "sparkles"))
+	aibtn = UI.button("", func():
+		astyle = (astyle + 1) % AFX.size()
+		_refresh(), "soft", "settings")
+	body.add_child(aibtn)
+	body.add_child(UI.button("توليد GIF بالذكاء الاصطناعي 🤖 (من الوصف أعلاه)", _from_ai, "gold", "sparkles"))
 	body.add_child(UI.button("أو: إضافة صور من الجهاز", _add, "soft", "image"))
 	thumbs = GridContainer.new()
 	thumbs.columns = 4
@@ -100,6 +108,7 @@ func _ready() -> void:
 
 func _refresh() -> void:
 	tstyle_btn.text = "نمط النص: " + TSTYLES[tstyle]
+	aibtn.text = AFX[astyle]
 	spd_btn.text = "السرعة: " + str(SPEEDS[speed][1])
 	pp_btn.text = "ذهاب وإياب: " + ("مفعّل" if pingpong else "متوقف")
 	for ch in thumbs.get_children():
@@ -228,6 +237,64 @@ func _from_text() -> void:
 	speed = 1 if tstyle != 0 else 1
 	_refresh()
 	info.text = "تم توليد %d إطاراً — اضغط «إنشاء الـ GIF»" % frames.size()
+
+func _from_ai() -> void:
+	if busy:
+		return
+	var pr := txt.text.strip_edges()
+	if pr.length() < 3:
+		UI.toast("اكتب وصفاً للصورة أولاً (يفضّل بالإنجليزية)")
+		return
+	busy = true
+	info.text = "الذكاء الاصطناعي يرسم… قد يستغرق حتى دقيقة 🎨"
+	var r: Dictionary = await Api.call_api(HTTPClient.METHOD_POST, "/functions/v1/zeno-tools", {"action": "image", "text": pr})
+	if not is_instance_valid(self):
+		return
+	busy = false
+	if typeof(r.data) != TYPE_DICTIONARY or not r.data.has("b64"):
+		info.text = str(r.data.get("text", "تعذّر توليد الصورة")) if typeof(r.data) == TYPE_DICTIONARY else "تعذّر توليد الصورة"
+		return
+	var im := _load(Marshalls.base64_to_raw(str(r.data.b64)))
+	if im == null:
+		info.text = "تعذّر قراءة الصورة"
+		return
+	var S := 256
+	var W := 340
+	im.convert(Image.FORMAT_RGBA8)
+	var m: int = mini(im.get_width(), im.get_height())
+	im = im.get_region(Rect2i((im.get_width() - m) / 2, (im.get_height() - m) / 2, m, m))
+	im.resize(W, W, Image.INTERPOLATE_BILINEAR)
+	frames.clear()
+	tex.clear()
+	var n := 14
+	for i in n:
+		var k := float(i) / float(n)
+		var z := 1.0
+		var ox := 0.0
+		var oy := 0.0
+		match astyle:
+			0:
+				z = 1.0 + 0.35 * sin(k * PI)
+			1:
+				z = 1.12
+				ox = sin(k * TAU * 3.0) * 14.0
+				oy = cos(k * TAU * 4.0) * 10.0
+			2:
+				z = 1.12 + 0.12 * sin(k * TAU)
+			3:
+				z = 1.3
+				ox = (k - 0.5) * 2.0 * 0.3 * float(W) * 0.5
+		var cs: int = int(float(W) / z)
+		var x: int = clampi(int((W - cs) / 2.0 + ox), 0, W - cs)
+		var y: int = clampi(int((W - cs) / 2.0 + oy), 0, W - cs)
+		var f := im.get_region(Rect2i(x, y, cs, cs))
+		f.resize(S, S, Image.INTERPOLATE_BILINEAR)
+		frames.append(f)
+		tex.append(ImageTexture.create_from_image(f))
+	speed = 0
+	pingpong = astyle != 1 and astyle != 2
+	_refresh()
+	info.text = "تم! اضغط «إنشاء الـ GIF» أو غيّر نوع الحركة وأعد التوليد"
 
 func _load(b: PackedByteArray) -> Image:
 	if b.size() < 8:

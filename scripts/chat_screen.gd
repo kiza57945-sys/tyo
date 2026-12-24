@@ -924,6 +924,8 @@ func _init_zune_voice(vb: Button) -> void:
 		vb.icon = UI.icon("mic")
 
 func _exit_tree() -> void:
+	if is_instance_valid(input):
+		Drafts.set_draft(str(conv.id), input.text)
 	if Api.open_conv == str(conv.id):
 		Api.open_conv = ""
 
