@@ -71,6 +71,7 @@ func _ready() -> void:
 			add_child(r), "soft", "eye"))
 		v.add_child(UI.button("معاينة شاشة الحظر (تجريبي)", func():
 			var b := BanScreen.new()
+			b.demo = 1
 			b.set_anchors_preset(Control.PRESET_FULL_RECT)
 			b.logout.connect(b.queue_free)
 			add_child(b), "soft", "ban"))
