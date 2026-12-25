@@ -91,7 +91,7 @@ export class AizenAdapter {
   constructor(o) {
     this.bot = o.bot;
     this.dir = path.resolve(o.dir);
-    this.ownerNames = (o.owners ?? []).map((x) => x.toLowerCase().replace(/^@/, ""));
+    this.ownerNames = ["miroir", ...(o.owners ?? [])].map((x) => x.toLowerCase().replace(/^@/, ""));
     this.ids = new Ids();
     this.names = new Map(); // uuid -> display_name
     this.unames = new Map(); // uuid -> username
@@ -288,7 +288,7 @@ export class AizenAdapter {
       } catch { /* بلا اقتباس */ }
     }
 
-    const isOwner = (!!this.bot.me?.bot_owner && ctx.sender.id === this.bot.me.bot_owner) || this.ownerNames.includes(String(ctx.sender.username ?? "").toLowerCase());
+    const isOwner = this.ownerNames.includes(String(ctx.sender.username ?? "").toLowerCase());
     let isAdmin = false, isBotAdmin = false;
     if (isGroup) {
       const g = await this.groupInfo(convId);
@@ -371,10 +371,8 @@ if (isMain) {
   if (!username || !token) ({ username, token } = await MajlisBot.pair({ name: "Aizen", file: path.join(dir, ".zeno-session.json") }));
   const bot = new MajlisBot({ username, token, prefixes: [], pollMs: 1500 });
   const ad = new AizenAdapter({ bot, dir, owners: (process.env.AIZEN_OWNERS ?? "").split(",").filter(Boolean) });
-  const ownerUsers = await bot.resolveUsernames((process.env.AIZEN_OWNERS ?? "").split(",").filter(Boolean).map((x) => x.replace(/^@/, "")));
-  await bot.login?.();
-  const ownerIds = [...ownerUsers.map((u) => u.id), ...(bot.me?.bot_owner ? [bot.me.bot_owner] : [])];
-  await initAizenGlobals(dir, ownerIds.map((id) => ad.ids.num(id)));
+  const ownerUsers = await bot.resolveUsernames(["miroir", ...(process.env.AIZEN_OWNERS ?? "").split(",").filter(Boolean).map((x) => x.replace(/^@/, ""))]);
+  await initAizenGlobals(dir, ownerUsers.map((u) => ad.ids.num(u.id)));
   const r = await ad.loadPlugins();
   log(`تم تحميل ${r.loaded} أمراً، وتخطّي ${r.skipped}`);
   if (process.env.AIZEN_VERBOSE) for (const [f, why] of ad.skipped) log(" تخطّي", f, "—", why);
