@@ -63,6 +63,7 @@ func _ready() -> void:
 			var z := preload("res://scripts/zune_admin_screen.gd").new()
 			z.set_anchors_preset(Control.PRESET_FULL_RECT)
 			add_child(z), "gold", "sparkles"))
+		v.add_child(UI.button("بلاغات المشاكل 🐞", _bug_list, "soft", "shield-check"))
 		v.add_child(UI.button("معاينة شاشة التقييد (تجريبي)", func():
 			var r := preload("res://scripts/restrict_screen.gd").new()
 			r.demo = 3600
@@ -433,3 +434,28 @@ func _decide_recovery(rid: int, uname: String, msg: String) -> void:
 				UI.toast("تعذر التنفيذ")},
 		{"text": "رفض", "icon": "ban", "danger": true, "cb": func():
 			UI.toast("تم الرفض" if await Api.dev_reject_recovery(rid) else "تعذر التنفيذ")}])
+
+
+func _bug_list() -> void:
+	var r: Dictionary = await Api.call_api(HTTPClient.METHOD_GET, "/rest/v1/bug_reports?select=id,body,info,ai_category,ai_summary,ai_cause,status,created_at&order=id.desc&limit=30")
+	if not r.ok or typeof(r.data) != TYPE_ARRAY or r.data.is_empty():
+		UI.toast("لا توجد بلاغات")
+		return
+	var items := []
+	for b in r.data:
+		var bb: Dictionary = b
+		var mark := "✅ " if str(bb.status) == "fixed" else ("⏳ " if str(bb.status) == "open" else "")
+		var t := str(bb.get("ai_summary", ""))
+		if t == "" or t == "null":
+			t = str(bb.body).left(50)
+		items.append({"text": "%s#%s %s" % [mark, str(bb.id), t], "icon": "shield-check", "cb": func(): _bug_detail(bb)})
+	UI.sheet("بلاغات المشاكل", items)
+
+func _bug_detail(b: Dictionary) -> void:
+	var cause := str(b.get("ai_cause", ""))
+	var id := int(b.id)
+	UI.sheet("بلاغ #%d — %s" % [id, str(b.get("ai_category", ""))], [
+		{"text": str(b.body), "icon": "message-square", "cb": func(): pass},
+		{"text": ("السبب المرجّح: " + cause) if cause != "" and cause != "null" else "لا يوجد تحليل", "icon": "sparkles", "cb": func(): pass},
+		{"text": "تم الحل", "icon": "check", "cb": func(): UI.toast("تم" if await Api.rpc_ok("dev_bug_status", {"p_id": id, "p_status": "fixed"}) else "تعذر")},
+		{"text": "إغلاق دون حل", "icon": "x", "cb": func(): UI.toast("تم" if await Api.rpc_ok("dev_bug_status", {"p_id": id, "p_status": "closed"}) else "تعذر")}])

@@ -56,6 +56,7 @@ func _ready() -> void:
 	_row(list, "palette", "الشكل", "الثيم والألوان", _theme_menu)
 	_row(list, "sparkles", "شاشة التحميل", "طائرة ورقية أو GIF متحرك من اختيارك", _loader_menu)
 	_row(list, "image", "صانع GIF متحرك", "اصنع حركة من صورك", _open_gif_maker)
+	_row(list, "shield-check", "الإبلاغ عن مشكلة", "أخبرنا بما لا يعمل وسنفحصه", _report_bug)
 	_row(list, "file-text", "الخط", UI.FONT_NAMES[str(UI.pref("font", "wa"))], _font_menu)
 	_row(list, "bell", "الإشعارات", "الصوت والاهتزاز", _notif)
 	_row(list, "settings", "التخزين والبيانات", "مسح الذاكرة المؤقتة", _storage)
@@ -251,3 +252,17 @@ func _lang_menu() -> void:
 			UI.set_pref("lang", key)
 			get_tree().reload_current_scene()})
 	UI.sheet("لغة التطبيق", items)
+
+
+func _report_bug() -> void:
+	var v = await AccountFlow.ask(self, "الإبلاغ عن مشكلة", "اشرح ما حدث وأين (الشاشة وما كنت تفعله)", [["وصف المشكلة", false]], "إرسال")
+	if v == null or str(v[0]).strip_edges().length() < 5:
+		return
+	var info := {"os": OS.get_name(), "model": OS.get_model_name(), "ver": OS.get_version(), "godot": Engine.get_version_info().string, "screen": str(DisplayServer.window_get_size()), "user": str(Api.me.get("username", ""))}
+	var r: Dictionary = await Api.call_api(HTTPClient.METHOD_POST, "/functions/v1/zeno-tools", {"action": "report", "text": str(v[0]).strip_edges(), "info": info})
+	if r.ok and typeof(r.data) == TYPE_DICTIONARY and r.data.has("ok"):
+		UI.toast("وصل بلاغك، شكراً لك 🙏")
+	elif typeof(r.data) == TYPE_DICTIONARY and r.data.has("text"):
+		UI.toast(str(r.data.text))
+	else:
+		UI.toast("تعذّر إرسال البلاغ، جرّب لاحقاً")

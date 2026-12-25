@@ -75,7 +75,7 @@ Deno.serve(async (req) => {
     const { data: ud } = await admin.auth.getUser(jwt);
     const uid = ud?.user?.id;
     if (!uid) return json({ error: "unauthorized" }, 401);
-    const { action, conversation_id, text, to } = await req.json();
+    const { action, conversation_id, text, to, info } = await req.json();
     const { data: me } = await admin.from("profiles").select("banned").eq("id", uid).single();
     if (me?.banned) return json({ error: "banned" }, 403);
 
@@ -89,6 +89,23 @@ Deno.serve(async (req) => {
       const img = await genImage(pr + ", high quality, centered subject");
       if (!img) return json({ error: "noimg", text: "تعذّر توليد الصورة، جرّب وصفاً آخر" }, 502);
       return json({ b64: b64(img.bytes), type: img.type });
+    }
+    if (action === "report") {
+      const body = String(text ?? "").trim().slice(0, 1500);
+      if (body.length < 5) return json({ error: "empty" }, 400);
+      const { count: rc } = await admin.from("bug_reports").select("id", { count: "exact", head: true }).eq("user_id", uid).gte("created_at", since);
+      if ((rc ?? 0) >= 5) return json({ error: "limit", text: "أرسلت بلاغات كثيرة، حاول لاحقاً" }, 429);
+      let cat: string | null = null, sum: string | null = null, cause: string | null = null;
+      try {
+        const out = await ai([
+          { role: "system", content: "أنت مساعد فرز بلاغات لتطبيق دردشة اسمه ZenoChat مبني بمحرك Godot وخلفية Supabase. أجب بـ JSON فقط بالشكل {\"category\":\"ui|network|messages|performance|account|media|other\",\"summary\":\"سطر واحد بالعربية\",\"cause\":\"السبب المرجّح وأين يُفحص في الكود بجملتين كحد أقصى\"} دون أي نص آخر." },
+          { role: "user", content: `البلاغ: ${body}\nمعلومات الجهاز: ${JSON.stringify(info ?? {}).slice(0, 400)}` },
+        ]);
+        const j = JSON.parse(out.slice(out.indexOf("{"), out.lastIndexOf("}") + 1));
+        cat = String(j.category ?? "").slice(0, 20) || null; sum = String(j.summary ?? "").slice(0, 200) || null; cause = String(j.cause ?? "").slice(0, 400) || null;
+      } catch (_) { /* الفرز اختياري */ }
+      const { data: ins } = await admin.from("bug_reports").insert({ user_id: uid, body, info: info ?? {}, ai_category: cat, ai_summary: sum, ai_cause: cause }).select("id").single();
+      return json({ ok: true, id: ins?.id, category: cat, summary: sum });
     }
     const { count } = await admin.from("ai_usage").select("id", { count: "exact", head: true }).eq("user_id", uid).eq("kind", "text").gte("created_at", since);
     if ((count ?? 0) >= LIMIT) return json({ error: "limit", text: "وصلت للحد المسموح هذه الساعة ⏳" }, 429);
