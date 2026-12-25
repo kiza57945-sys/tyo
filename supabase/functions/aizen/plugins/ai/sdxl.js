@@ -63,4 +63,3 @@ handler.command = ['sdxl', 'stable', 'توليد_sdxl'];
 handler.category = 'ai';
 
 export default handler;
-// --------------------------------------------------------------------------------

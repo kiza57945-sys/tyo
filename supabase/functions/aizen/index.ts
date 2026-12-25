@@ -30,7 +30,20 @@ async function getBundle() {
   plugins = null;
   return bundle!;
 }
-const builtins: Record<string, A> = { "node:crypto": nodeCrypto, "node:path": nodePath, "node:fs": {} };
+// نظام ملفات وهمي في الذاكرة: بعض الإضافات تكتب ملفات مؤقتة قبل رفعها
+const vfs = new Map<string, Uint8Array>();
+const bytesOfData = (d: A) => (typeof d === "string" ? new TextEncoder().encode(d) : new Uint8Array(d));
+const memfs: A = {
+  existsSync: (p: A) => vfs.has(String(p)) || /(^|\/)tmp\/?$/.test(String(p)),
+  mkdirSync() {}, readdirSync: () => [],
+  writeFileSync: (p: A, d: A) => { vfs.set(String(p), bytesOfData(d)); },
+  readFileSync: (p: A, enc?: A) => { const b = vfs.get(String(p)); if (!b) throw new Error(`ENOENT ${p}`); return enc ? new TextDecoder().decode(b) : Buffer.from(b); },
+  unlinkSync: (p: A) => { vfs.delete(String(p)); }, rmSync: (p: A) => { vfs.delete(String(p)); },
+  statSync: (p: A) => ({ size: vfs.get(String(p))?.length ?? 0, isFile: () => true }),
+  createReadStream: (p: A) => ({ __buf: vfs.get(String(p)), __name: String(p).split("/").pop() }),
+};
+memfs.promises = { writeFile: async (p: A, d: A) => memfs.writeFileSync(p, d), readFile: async (p: A, e?: A) => memfs.readFileSync(p, e), unlink: async (p: A) => memfs.unlinkSync(p) };
+const builtins: Record<string, A> = { "node:crypto": nodeCrypto, "node:path": nodePath, "node:fs": memfs };
 const modCache = new Map<string, A>();
 const __d = (m: A) => (m && m.default !== undefined ? m.default : m);
 function __r(spec: string): A {
@@ -170,6 +183,19 @@ const Api: A = Object.fromEntries(Object.entries(MAP).map(([cat, eps]: A) => [ca
   return await r.json();
 }]))]));
 
+const MIMES: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif", mp3: "audio/mpeg", m4a: "audio/mp4", ogg: "audio/ogg", mp4: "video/mp4", wav: "audio/wav", pdf: "application/pdf" };
+function mediaObj(row: A): A | null {
+  if (!row?.media_path) return null;
+  const ext = String(row.media_path).split(".").pop()!.toLowerCase();
+  const mimetype = MIMES[ext] ?? "application/octet-stream";
+  const o: A = {
+    id: row.id, mimetype, mime: mimetype, text: row.body ?? "", mtype: mimetype.startsWith("image") ? "imageMessage" : mimetype.startsWith("audio") ? "audioMessage" : mimetype.startsWith("video") ? "videoMessage" : "documentMessage",
+    download: async () => { const { data, error } = await admin.storage.from("chat-media").download(row.media_path); if (error || !data) throw new Error("تعذر تنزيل الوسائط"); return Buffer.from(new Uint8Array(await data.arrayBuffer())); },
+  };
+  o.msg = o;
+  return o;
+}
+
 const lastUse = new Map<string, number>();
 
 Deno.serve(async (req: Request) => {
@@ -177,8 +203,8 @@ Deno.serve(async (req: Request) => {
   const { data: sec } = await admin.from("zune_secret").select("v").eq("k", "hook").maybeSingle();
   if (!sec || req.headers.get("x-zune-hook") !== sec.v) return json({ error: "unauthorized" }, 401);
   const body = await req.json().catch(() => ({}));
-  const { data: msg } = await admin.from("messages").select("id,conversation_id,sender_id,body,kind").eq("id", body.message_id).maybeSingle();
-  if (!msg || msg.kind !== "text" || !msg.body) return json({ ok: true });
+  const { data: msg } = await admin.from("messages").select("id,conversation_id,sender_id,body,kind,media_path,reply_to").eq("id", body.message_id).maybeSingle();
+  if (!msg || !["text", "image"].includes(msg.kind) || !msg.body) return json({ ok: true });
   const { data: me } = await admin.from("profiles").select("id").eq("username", BOT).maybeSingle();
   if (!me || me.id === msg.sender_id) return json({ ok: true });
   botId = me.id;
@@ -212,13 +238,26 @@ Deno.serve(async (req: Request) => {
   const m: A = {
     id: msg.id, chat: conv.id, sender: senderJid, from: senderJid, pushName: sender.display_name ?? uname, name: sender.display_name ?? uname,
     text: usedPrefix || noPrefix.has(command) ? rest : text, body: text, prefix: usedPrefix, isGroup: !!conv.is_group, isOwner, isAdmin: isOwner, isBotAdmin: true, fromMe: false,
-    mentionedJid: mentioned, quoted: null, key: { id: String(msg.id), remoteJid: conv.id, fromMe: false, participant: senderJid }, message: { conversation: text },
+    mentionedJid: mentioned, quoted: null as A, key: { id: String(msg.id), remoteJid: conv.id, fromMe: false, participant: senderJid }, message: { conversation: text },
     reply: async (t: string) => { await sendText(conv.id, t); return { key: { id: "sent" } }; }, react: async () => {},
   };
+  if (msg.reply_to) {
+    const { data: qr } = await admin.from("messages").select("id,body,kind,media_path").eq("id", msg.reply_to).maybeSingle();
+    if (qr) { m.quoted = mediaObj(qr) ?? { id: qr.id, text: qr.body ?? "", mimetype: "", msg: { mimetype: "" }, download: async () => { throw new Error("لا توجد وسائط"); } }; m.quoted.sender = senderJid; }
+  }
+  const own = msg.kind === "image" ? mediaObj(msg) : null;
+  if (own) Object.assign(m, { mimetype: own.mimetype, mime: own.mimetype, mtype: own.mtype, msg: own, download: own.download });
   const conn = makeConn(conv.id);
   const ctxBase = { conn, Api, bot: { config: { owners: [...OWNERS] }, username: BOT }, config: { owners: [...OWNERS] }, isOwner, isAdmin: isOwner, isBotAdmin: true };
 
   const work = (async () => {
+    // اختيار رقم قسم من القائمة (خلال دقيقتين من فتحها)
+    const mp = G.db.menus?.[conv.id];
+    if (mp && Date.now() - mp < 120_000 && /^\d{1,2}$/.test(text) && msg.kind === "text") {
+      const n = Number(text);
+      if (n >= 1 && n <= CATS.length) { delete G.db.menus[conv.id]; return await showCat(list, n, conv.id); }
+      return await sendText(conv.id, "❌≥ اختار رقم من القائمة بس");
+    }
     // خطافات before (إجابات الألعاب…)
     for (const p of list) {
       if (typeof p.handler.before !== "function") continue;
@@ -227,7 +266,7 @@ Deno.serve(async (req: Request) => {
     let p = (usedPrefix ? byCommand.get(command) : noPrefix.get(command));
     if (usedPrefix && p && !p.usePrefix && !PREFIXES.includes(usedPrefix)) p = undefined;
     if (!p) {
-      if (usedPrefix && ["menu", "اوامر", "الاوامر", "قائمة", "help", "مساعدة"].includes(command)) return await menu(list, rest.toLowerCase(), usedPrefix, conv.id);
+      if (usedPrefix && ["menu", "اوامر", "أوامر", "الاوامر", "القائمة", "قائمة", "help", "مساعدة"].includes(command)) { (G.db.menus ??= {})[conv.id] = Date.now(); return await menu(conv.id); }
       return;
     }
     if (p.ownerOnly && !isOwner) return await sendText(conv.id, "هذا الأمر للمالك فقط.");
@@ -249,13 +288,37 @@ Deno.serve(async (req: Request) => {
   return json({ ok: true });
 });
 
-async function menu(list: P[], want: string, prefix: string, conv: string) {
-  const byCat = new Map<string, P[]>();
-  for (const p of list) { if (!byCat.has(p.category)) byCat.set(p.category, []); byCat.get(p.category)!.push(p); }
-  if (want && byCat.has(want)) {
-    const lines = byCat.get(want)!.map((p) => `• ${p.usage.length ? p.usage.join(" ، ") : p.commands[0]}`);
-    return await sendText(conv, `قسم ${want}:\n${[...new Set(lines)].join("\n")}\n\nمثال: ${prefix}${byCat.get(want)![0].commands[0]}`);
-  }
-  const cats = [...byCat.entries()].map(([c, ps]) => `• ${c} (${ps.length})`);
-  return await sendText(conv, `أيزن — ${new Set(list.flatMap((p) => p.commands)).size} أمراً\nالأقسام:\n${cats.join("\n")}\n\nاكتب ${prefix}menu اسم_القسم لعرض أوامره.`);
+// القائمة بنفس تنسيق menu.js الأصلي: أقسام مرقّمة ثم الرد برقم القسم
+const CATS: [number, string, string[], string][] = [
+  [1, "التـحـمـيـل", ["download"], "🎐"], [2, "الـمـجـمـوعـات", ["group"], "🎋"], [3, "الـمـلـصـقـات", ["sticker"], "🔮"],
+  [4, "الـمـطـوريـن", ["root"], "🎭"], [5, "امـثـلـه", ["example"], "🧸"], [6, "الـادوات", ["tools"], "🧧"],
+  [7, "الـبـحـث", ["search"], "🌐"], [8, "الادمــن", ["admin"], "🌿"], [9, "الالــعـاب", ["game", "esclach", "fun"], "🎮"],
+  [10, "الچيف", ["gif"], "🗽"], [11, "الـبــنـك", ["bank"], "🏦"], [12, "الـذكـاء الاصـطـنـاعـي", ["ai"], "🤖"],
+  [13, "الـبـوتـات الـفـرعـي", ["sub"], "📎"], [14, "مـعـلومـات الـبـوت", ["info"], "🗃️"], [15, "الـالــقــاب", ["guild", "guilds"], "✏️"],
+  [16, "الـلـوجـوهــات", ["editor"], "📿"], [17, "تـغـيـر الاصـوات", ["voices"], "📢"], [18, "أخــرى", ["other", "religion", "islamic"], "🎲"],
+];
+async function menu(conv: string) {
+  const txt = `رَبَّنَا اغْفِرْ لَنَا وَلِإِخْوَانِنَا الَّذِينَ سَبَقُونَا بِالْإِيمَانِ
+وَلَا تَجْعَلْ فِي قُلُوبِنَا غِلًّا لِّلَّذِينَ آمَنُوا رَبَّنَا إِنَّكَ رَءُوفٌ رَّحِيمٌ
+╭─┈─┈─┈─⟞🎲⟝─┈─┈─┈─╮
+${CATS.map((c) => `┃ ⌯︙${c[0]} ~ قـسـم ${c[1]} ${c[3]}`).join("\n")}
+╰─┈─┈─┈─⟞🎲⟝─┈─┈─┈─╯
+رد بـ رقـم الـقـسـم فـقـط بـدون نـقـطـه`;
+  await admin.from("messages").insert({ conversation_id: conv, sender_id: botId, body: txt, kind: "text" });
+}
+async function showCat(list: P[], n: number, conv: string) {
+  const c = CATS[n - 1];
+  const cmds = list.filter((p) => c[2].includes(p.category));
+  if (!cmds.length) return await sendText(conv, "❌≥ القسم فاضي");
+  const lines = [...new Set(cmds.flatMap((p) => (p.usage.length ? p.usage : [p.commands[0]]).map((u) => `┃${c[3]} /${u}`)))];
+  const txt = `╭─┈─┈─┈─⟞${c[3]}⟝─┈─┈─┈─╮
+┃ ⌯︙ قـسـم ${c[1]} ${c[3]}
+╰─┈─┈─┈─⟞${c[3]}⟝─┈─┈─┈─╯
+
+${lines.join("\n")}
+
+╭─┈─┈─┈─⟞${c[3]}⟝─┈─┈─┈─╮
+┃ ⌯︙ AIZEN BOT
+╰─┈─┈─┈─⟞${c[3]}⟝─┈─┈─┈─╯`;
+  await admin.from("messages").insert({ conversation_id: conv, sender_id: botId, body: txt, kind: "text" });
 }

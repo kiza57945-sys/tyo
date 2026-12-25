@@ -59,4 +59,3 @@ handler.command = ['نص_فيديو', 'transcript', 'yt_transcript'];
 handler.category = 'tools';
 
 export default handler;
-// --------------------------------------------------------------------------------

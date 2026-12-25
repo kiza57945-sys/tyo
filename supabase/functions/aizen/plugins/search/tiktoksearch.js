@@ -63,4 +63,3 @@ handler.command = ['بحث_تيكتوك', 'tiktoksearch'];
 handler.category = 'search';
 
 export default handler;
-// --------------------------------------------------------------------------------
