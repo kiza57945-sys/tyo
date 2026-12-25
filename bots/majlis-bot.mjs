@@ -163,6 +163,7 @@ export class MajlisBot {
   }
 
   /** استعلام REST مباشر (للمكتبات المبنية فوق الإطار): await bot.api("/rest/v1/...") */
+  async login() { if (!this.me) await this.#login(); return this.me; }
   async api(path, opts) { return this.#fetch(path, opts); }
 
   /** يرسل نصاً (opts.buttons اختياري، يُرفق بآخر جزء) */
@@ -304,7 +305,7 @@ export class MajlisBot {
 
   async #loadMe() {
     const uid = JSON.parse(Buffer.from(this.access.split(".")[1], "base64url").toString()).sub;
-    const r = await this.#fetch(`/rest/v1/profiles?id=eq.${uid}&select=id,username,display_name,is_bot`);
+    const r = await this.#fetch(`/rest/v1/profiles?id=eq.${uid}&select=id,username,display_name,is_bot,bot_owner`);
     if (!r.ok || !r.data?.[0]) throw new Error("تعذر قراءة ملف البوت");
     if (!r.data[0].is_bot) throw new Error("هذا الحساب ليس بوتاً");
     this.me = r.data[0];

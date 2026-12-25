@@ -288,7 +288,7 @@ export class AizenAdapter {
       } catch { /* بلا اقتباس */ }
     }
 
-    const isOwner = this.ownerNames.includes(String(ctx.sender.username ?? "").toLowerCase());
+    const isOwner = (!!this.bot.me?.bot_owner && ctx.sender.id === this.bot.me.bot_owner) || this.ownerNames.includes(String(ctx.sender.username ?? "").toLowerCase());
     let isAdmin = false, isBotAdmin = false;
     if (isGroup) {
       const g = await this.groupInfo(convId);
@@ -372,7 +372,9 @@ if (isMain) {
   const bot = new MajlisBot({ username, token, prefixes: [], pollMs: 1500 });
   const ad = new AizenAdapter({ bot, dir, owners: (process.env.AIZEN_OWNERS ?? "").split(",").filter(Boolean) });
   const ownerUsers = await bot.resolveUsernames((process.env.AIZEN_OWNERS ?? "").split(",").filter(Boolean).map((x) => x.replace(/^@/, "")));
-  await initAizenGlobals(dir, ownerUsers.map((u) => ad.ids.num(u.id)));
+  await bot.login?.();
+  const ownerIds = [...ownerUsers.map((u) => u.id), ...(bot.me?.bot_owner ? [bot.me.bot_owner] : [])];
+  await initAizenGlobals(dir, ownerIds.map((id) => ad.ids.num(id)));
   const r = await ad.loadPlugins();
   log(`تم تحميل ${r.loaded} أمراً، وتخطّي ${r.skipped}`);
   if (process.env.AIZEN_VERBOSE) for (const [f, why] of ad.skipped) log(" تخطّي", f, "—", why);
