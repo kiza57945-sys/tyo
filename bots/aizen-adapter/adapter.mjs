@@ -119,7 +119,8 @@ export class AizenAdapter {
         if (e.isDirectory()) walk(p); else if (e.name.endsWith(".js")) files.push(p);
       }
     })(root);
-    for (const f of files.sort()) {
+    files.sort((a, b) => (/menu2\.js$/.test(b) ? 1 : 0) - (/menu2\.js$/.test(a) ? 1 : 0) || (a < b ? -1 : 1));
+    for (const f of files) {
       const rel = path.relative(this.dir, f);
       if (DENY.some((r) => r.test(f))) { this.skipped.push([rel, "مستثناة لأسباب أمنية"]); continue; }
       try {
@@ -176,6 +177,23 @@ export class AizenAdapter {
       async sendMessage(jid, content) {
         const convId = target(jid);
         if (!convId) throw new Unsupported("no conversation");
+        if (self.bot.sendMedia && content && typeof content === "object" && (content.sticker || content.image)) {
+          const kind = content.sticker ? "sticker" : "image";
+          const src = content.sticker ?? content.image;
+          let bytes = Buffer.isBuffer(src) ? src
+            : src?.url && /^https?:/.test(src.url) ? Buffer.from(await (await fetch(src.url)).arrayBuffer())
+            : src?.url && fs.existsSync(src.url) ? fs.readFileSync(src.url) : null;
+          if (bytes) {
+            let mime = "image/jpeg";
+            try { // نحوّل WebP/غيره إلى PNG (للملصقات) أو نتركه كما هو
+              const sharp = (await import(pathToFileURL(path.join(self.dir, "node_modules/sharp/lib/index.js")).href)).default;
+              if (kind === "sticker") { bytes = await sharp(bytes).png().toBuffer(); mime = "image/png"; }
+              else { const meta = await sharp(bytes).metadata(); if (meta.format === "webp" || meta.format === "gif") { bytes = await sharp(bytes).png().toBuffer(); mime = "image/png"; } else mime = meta.format === "png" ? "image/png" : "image/jpeg"; }
+            } catch { mime = kind === "sticker" ? "image/png" : "image/jpeg"; }
+            await self.bot.sendMedia(convId, bytes, { kind, mime, caption: kind === "image" ? (content.caption ?? "") : "" });
+            return;
+          }
+        }
         const t = contentToText(content, self.ids, (u) => self.nameOf(u));
         if (!t.trim()) return;
         await self.bot.send(convId, t.length > MAX_TEXT ? t.slice(0, MAX_TEXT) : t);
@@ -255,14 +273,17 @@ export class AizenAdapter {
     let quoted = null;
     if (msg.reply_to) {
       try {
-        const r = await this.bot.api(`/rest/v1/messages?id=eq.${msg.reply_to}&select=id,sender_id,body,profiles(username,display_name)`);
+        const r = await this.bot.api(`/rest/v1/messages?id=eq.${msg.reply_to}&select=id,sender_id,body,kind,media_path,profiles(username,display_name)`);
         const q = r.data?.[0];
         if (q) {
           this.names.set(q.sender_id, q.profiles?.display_name ?? ""); this.unames.set(q.sender_id, q.profiles?.username ?? "");
           const qs = this.ids.jid(q.sender_id);
           this.convOfJid.set(qs, convId);
-          quoted = { sender: qs, text: q.body, body: q.body, chat, id: String(q.id), fromMe: q.sender_id === this.bot.me.id,
-            key: { id: String(q.id), remoteJid: chat, participant: qs }, message: { conversation: q.body }, mtype: "conversation", msg: q.body };
+          const isImg = q.kind === "image" || q.kind === "sticker";
+          const mime = q.kind === "sticker" ? "image/png" : "image/jpeg";
+          const dl = isImg && this.bot.downloadMedia ? () => this.bot.downloadMedia(q.media_path) : async () => { throw new Unsupported("download"); };
+          quoted = { mimetype: isImg ? mime : "", mediaType: isImg ? (q.kind === "sticker" ? "stickerMessage" : "imageMessage") : "", download: dl, msg: isImg ? { mimetype: mime } : q.body, sender: qs, text: q.body, body: q.body, chat, id: String(q.id), fromMe: q.sender_id === this.bot.me.id,
+            key: { id: String(q.id), remoteJid: chat, participant: qs }, message: { conversation: q.body }, mtype: isImg ? (q.kind === "sticker" ? "stickerMessage" : "imageMessage") : "conversation" };
         }
       } catch { /* بلا اقتباس */ }
     }
@@ -339,13 +360,15 @@ export async function initAizenGlobals(dir, ownerNums = []) {
 
 const isMain = typeof process !== "undefined" && process.argv?.[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
 if (isMain) {
-  const dir = process.env.AIZEN_DIR, username = process.env.ZENO_BOT, token = process.env.ZENO_TOKEN;
-  if (!dir || !username || !token) {
-    console.log("الاستعمال: AIZEN_DIR=مسار_ايزن ZENO_BOT=اسم_البوت ZENO_TOKEN=المفتاح [AIZEN_OWNERS=user1,user2] node adapter.mjs");
+  const dir = process.env.AIZEN_DIR;
+  let username = process.env.ZENO_BOT, token = process.env.ZENO_TOKEN;
+  if (!dir) {
+    console.log("الاستعمال: AIZEN_DIR=مسار_ايزن [AIZEN_OWNERS=user1,user2] node adapter.mjs\nأول مرة يعرض رمز ربط تدخله في التطبيق (ربط بوت). أو مرّر ZENO_BOT و ZENO_TOKEN.");
     process.exit(1);
   }
   process.chdir(dir);
   const { MajlisBot } = await import("../majlis-bot.mjs");
+  if (!username || !token) ({ username, token } = await MajlisBot.pair({ name: "Aizen", file: path.join(dir, ".zeno-session.json") }));
   const bot = new MajlisBot({ username, token, prefixes: [], pollMs: 1500 });
   const ad = new AizenAdapter({ bot, dir, owners: (process.env.AIZEN_OWNERS ?? "").split(",").filter(Boolean) });
   const ownerUsers = await bot.resolveUsernames((process.env.AIZEN_OWNERS ?? "").split(",").filter(Boolean).map((x) => x.replace(/^@/, "")));

@@ -474,6 +474,7 @@ func refresh() -> void:
 
 ## لا نعيد رسم القائمة إلا إذا تغيّرت البيانات (أسرع وبلا وميض)
 func show_conversations(items: Array) -> void:
+	items = items.filter(func(c): return str(c.get("username", "")) != "botfather")
 	var sig := JSON.stringify(items)
 	if sig == last_sig:
 		return
@@ -767,9 +768,6 @@ func _build_zeno() -> Control:
 	var go := UI.button("ابدأ المحادثة", func(): _open_zune(""), "gold", "sparkles")
 	go.custom_minimum_size.y = 92
 	v.add_child(go)
-	var bf := UI.button("BotFather — اصنع بوتك الخاص", _open_botfather, "soft", "bot")
-	bf.custom_minimum_size.y = 84
-	v.add_child(bf)
 	var h := UI.label("جرّب أن تكتب:", 23, UI.MUTED)
 	v.add_child(h)
 	for ex in ["اشرح لي الذكاء الاصطناعي ببساطة", "/imagine غروب الشمس على الصحراء", "/sticker قطة سعيدة", "اكتب لي رسالة اعتذار مهذبة"]:

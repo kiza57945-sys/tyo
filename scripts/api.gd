@@ -1101,6 +1101,11 @@ func bot_link_code(bot_username: String) -> String:
 
 ## ربط بوت بالكود: يرجع {conv,username,name} أو {} عند الرفض
 func link_bot(code: String) -> Dictionary:
+	# ربط بنمط الواتساب: البوت يطلب رمزاً من bot-pair وأنت تؤكده هنا
+	var r: Dictionary = await call_api(HTTPClient.METHOD_POST, "/functions/v1/bot-pair", {"action": "confirm", "code": code.to_upper()})
+	if r.ok and typeof(r.data) == TYPE_DICTIONARY and r.data.get("ok", false):
+		var cid: String = await start_direct(str(r.data.bot_id))
+		return {"conv": cid, "username": str(r.data.get("username", "")), "name": str(r.data.get("name", ""))}
 	var d = await rpc_data("link_bot", {"code": code})
 	return d if typeof(d) == TYPE_DICTIONARY else {}
 

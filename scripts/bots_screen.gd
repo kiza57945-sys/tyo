@@ -56,6 +56,7 @@ func _ready() -> void:
 	var form := PanelContainer.new()
 	form.add_theme_stylebox_override("panel", UI.box(UI.PANEL, 22, UI.LINE, 1))
 	inner.add_child(form)
+	form.visible = false  # صانع البوتات أُزيل: الربط بالرمز مثل الواتساب
 	var fcol := VBoxContainer.new()
 	fcol.add_theme_constant_override("separation", 12)
 	form.add_child(fcol)
@@ -74,6 +75,9 @@ func _ready() -> void:
 	var tip := UI.label("يضاف «_bot» تلقائياً في آخر الاسم.", 20, UI.MUTED)
 	fcol.add_child(tip)
 
+	var how := UI.label("لربط بوت: شغّل البوت على جهازك فيعرض رمزاً من 6 خانات، ثم من الشاشة الرئيسية ⋮ ← ربط بوت وأدخل الرمز.", 22, UI.MUTED)
+	how.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	inner.add_child(how)
 	var lt := UI.label("بوتاتي الحالية", 26, UI.TEXT)
 	lt.add_theme_font_override("font", UI.font_black)
 	inner.add_child(lt)

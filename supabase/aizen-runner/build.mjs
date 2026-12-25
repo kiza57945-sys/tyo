@@ -35,6 +35,8 @@ for (const f of files.sort()) {
   const src = fs.readFileSync(f, "utf8");
   // مفاتيح API مكتوبة داخل الإضافة (تخص غيرك): لا تُضمَّن أبداً كي لا تتسرّب
   if (/AIza[0-9A-Za-z_\-]{30,}|sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{30,}|gsk_[A-Za-z0-9]{20,}/.test(src)) { skipped.push([rel, "فيها مفتاح API مكتوب"]); continue; }
+  // أرقام هواتف/معرّفات جروبات حقيقية أو حمولات base64 طويلة (تسرّب خصوصية أو حمولات «كراش» لواتساب)
+  if (/\b(20|21|96|97|98|212)\d{9,11}\b|\d{10,}@g\.us|[A-Za-z0-9+\/]{200,}|NIXL|CertificateChain/.test(src)) { skipped.push([rel, "أرقام/حمولات مشبوهة"]); continue; }
   if (BAD_SRC.test(src)) { skipped.push([rel, "يعتمد على وسائط/نظام"]); continue; }
   picked.push(f);
 }

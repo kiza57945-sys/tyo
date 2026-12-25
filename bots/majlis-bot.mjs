@@ -47,6 +47,34 @@ export class MajlisBot {
     this.running = false;
   }
 
+  /**
+   * ربط بنمط الواتساب: يعرض رمزاً من 6 خانات، أدخله في التطبيق (⋮ ← ربط بوت).
+   * يحفظ الجلسة في ملف ويعيد استعمالها لاحقاً. يرجع {username, token}.
+   */
+  static async pair({ name = "Bot", url = DEFAULT_URL, key = DEFAULT_KEY, file = ".zeno-session.json", log = console.log } = {}) {
+    const fs = await import("node:fs");
+    try { const j = JSON.parse(fs.readFileSync(file, "utf8")); if (j.username && j.token) return j; } catch {}
+    url = url.replace(/\/$/, "");
+    const call = async (b) => {
+      const r = await fetch(`${url}/functions/v1/bot-pair`, { method: "POST", headers: { "Content-Type": "application/json", apikey: key }, body: JSON.stringify(b) });
+      return r.json().catch(() => ({}));
+    };
+    const q = await call({ action: "request", name });
+    if (!q.code) throw new Error("تعذر طلب رمز الربط: " + (q.error ?? ""));
+    log(`\nرمز الربط:  ${q.code}\nفي ZenoChat: الشاشة الرئيسية ⋮ ← ربط بوت ← أدخل الرمز (صالح 10 دقائق)\n`);
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 2000));
+      const p = await call({ action: "poll", secret: q.secret });
+      if (p.expired) throw new Error("انتهى الرمز، أعد التشغيل");
+      if (p.ok) {
+        const j = { username: p.username, token: p.token };
+        fs.writeFileSync(file, JSON.stringify(j), { mode: 0o600 });
+        log("تم الربط: @" + p.username);
+        return j;
+      }
+    }
+  }
+
   /** أمر يبدأ بشرطة مائلة: bot.command("ping", ctx => ...) — يعمل بالعربية أيضاً: "مساعدة" */
   command(name, handler, description) {
     const k = name.replace(/^\//, "").toLowerCase();
@@ -150,6 +178,30 @@ export class MajlisBot {
       const r = await this.#fetch("/rest/v1/messages", { method: "POST", body });
       if (!r.ok) throw new Error(`تعذر الإرسال (${r.status})`);
     }
+  }
+
+  /** يرسل صورة أو ملصقاً (PNG/JPEG) كبايتات: kind = "image" | "sticker" */
+  async sendMedia(conversationId, bytes, { kind = "image", mime = "image/png", caption = "" } = {}) {
+    await this.#ensureToken();
+    const ext = mime.includes("png") ? "png" : mime.includes("webp") ? "webp" : mime.includes("gif") ? "gif" : "jpg";
+    const path = `${conversationId}/${kind === "sticker" ? "stk" : this.me.id}-${Date.now()}.${ext}`;
+    const up = await fetch(`${this.url}/storage/v1/object/chat-media/${path}`, {
+      method: "POST", body: bytes,
+      headers: { apikey: this.key, Authorization: `Bearer ${this.access}`, "Content-Type": mime, "x-upsert": "true" },
+    });
+    if (!up.ok) throw new Error(`تعذر رفع الوسائط (${up.status})`);
+    const r = await this.#fetch("/rest/v1/messages", { method: "POST",
+      body: { conversation_id: conversationId, body: String(caption).slice(0, 1000), kind, media_path: path } });
+    if (!r.ok) throw new Error(`تعذر الإرسال (${r.status})`);
+  }
+
+  /** ينزّل وسائط رسالة (media_path في chat-media) كبايتات */
+  async downloadMedia(mediaPath) {
+    await this.#ensureToken();
+    const r = await fetch(`${this.url}/storage/v1/object/authenticated/chat-media/${mediaPath}`, {
+      headers: { apikey: this.key, Authorization: `Bearer ${this.access}` } });
+    if (!r.ok) throw new Error(`تعذر تنزيل الوسائط (${r.status})`);
+    return Buffer.from(await r.arrayBuffer());
   }
 
   // ------------------------------------------------------------ المعالجة
