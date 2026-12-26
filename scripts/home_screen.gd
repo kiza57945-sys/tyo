@@ -234,9 +234,8 @@ func _downloads() -> void:
 	var items: Array = []
 	for f in fs.slice(0, 30):
 		var fp: String = str(f.path)
-		items.append({"text": str(f.name), "icon": "file-text", "cb": func():
-			DisplayServer.clipboard_set(fp)
-			UI.toast("المسار (نُسخ): " + fp)})
+		var nm: String = str(f.name)
+		items.append({"text": nm if nm.length() <= 34 else nm.substr(0, 31) + "…", "icon": "file-text", "cb": func(): Api.open_viewer(self, fp, nm)})
 	UI.sheet("التنزيلات — ZenoChat", items)
 
 func _open_nearby() -> void:

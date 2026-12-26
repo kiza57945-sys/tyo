@@ -1268,6 +1268,19 @@ func save_download(fname: String, bytes: PackedByteArray) -> String:
 			return p
 	return ""
 
+func find_download(fname: String) -> String:
+	for d in downloads_dirs():
+		var p: String = str(d).path_join(fname.replace("/", "_").strip_edges())
+		if FileAccess.file_exists(p):
+			return p
+	return ""
+
+func open_viewer(host: Node, p: String, title: String) -> void:
+	var s := (load("res://scripts/file_viewer_screen.gd") as GDScript).new()
+	s.path = p
+	s.title_text = title
+	host.add_child(s)
+
 func list_downloads() -> Array:
 	var out: Array = []
 	for d in downloads_dirs():

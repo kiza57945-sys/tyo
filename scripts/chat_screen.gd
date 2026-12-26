@@ -1408,17 +1408,22 @@ func _send_file(path: String) -> void:
 
 func _open_file(path: String, fname := "") -> void:
 	var name := fname if fname != "" else path.get_file()
-	UI.toast("جارٍ التنزيل…")
-	var u: String = await Api.file_url(path)
-	if u == "":
-		UI.toast("تعذر التنزيل")
-		return
-	var bytes: PackedByteArray = await Api.download(u)
-	if bytes.is_empty():
-		UI.toast("تعذر التنزيل")
-		return
-	var saved: String = Api.save_download(name, bytes)
-	UI.toast("تم التنزيل في مجلد ZenoChat" if saved != "" else "تعذر حفظ الملف")
+	var local: String = Api.find_download(name)
+	if local == "":
+		UI.toast("جارٍ التنزيل…")
+		var u: String = await Api.file_url(path)
+		var bytes: PackedByteArray = await Api.download(u) if u != "" else PackedByteArray()
+		if bytes.is_empty():
+			UI.toast("تعذر التنزيل")
+			return
+		local = Api.save_download(name, bytes)
+		if local == "":
+			UI.toast("تعذر حفظ الملف")
+			return
+		UI.toast("تم التنزيل في مجلد ZenoChat")
+		if not is_inside_tree():
+			return
+	Api.open_viewer(self, local, name)
 
 func _on_photo(jpg: PackedByteArray, _preview: Image) -> void:
 	if sending:
@@ -1826,12 +1831,22 @@ func _add_code_block(inner: Control, lang: String, code: String, maxw: float) ->
 	var hb := HBoxContainer.new()
 	var ll := UI.label(lang if lang != "" else "code", 20, Color("8b949e"))
 	ll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ll.clip_text = true
 	ll.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	hb.add_child(ll)
-	var cb := UI.button("نسخ", func(): pass, "ghost", "copy")
+	var cb := Button.new()
+	cb.text = "نسخ"
+	cb.flat = true
+	cb.icon = UI.icon("copy")
+	cb.expand_icon = false
+	cb.add_theme_constant_override("icon_max_width", 26)
+	cb.add_theme_constant_override("h_separation", 8)
+	cb.add_theme_font_size_override("font_size", 22)
+	for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
+		cb.add_theme_color_override(k, Color("c9d1d9"))
 	cb.pressed.connect(func():
 		DisplayServer.clipboard_set(code)
-		cb.text = "تم النسخ ✓"
+		cb.text = "تم ✓"
 		UI.toast("تم نسخ الكود"))
 	hb.add_child(cb)
 	v.add_child(hb)
