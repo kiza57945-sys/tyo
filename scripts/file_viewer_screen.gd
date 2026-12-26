@@ -148,7 +148,7 @@ func _zip(bytes: PackedByteArray, name: String) -> void:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.add_theme_font_size_override("font_size", 22)
 		b.pressed.connect(func():
-			var s := (load("res://scripts/file_viewer_screen.gd") as GDScript).new()
+			var s: Control = (load("res://scripts/file_viewer_screen.gd") as GDScript).new()
 			s.title_text = p
 			s.mem_bytes = zr.read_file(p)
 			get_parent().add_child(s))

@@ -1276,7 +1276,7 @@ func find_download(fname: String) -> String:
 	return ""
 
 func open_viewer(host: Node, p: String, title: String) -> void:
-	var s := (load("res://scripts/file_viewer_screen.gd") as GDScript).new()
+	var s: Control = (load("res://scripts/file_viewer_screen.gd") as GDScript).new()
 	s.path = p
 	s.title_text = title
 	host.add_child(s)
