@@ -10,14 +10,14 @@ var box: VBoxContainer
 var body: Control
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var bg := ColorRect.new()
-	bg.color = UI.BG
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color("0a1428")
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 	var m := MarginContainer.new()
-	m.set_anchors_preset(Control.PRESET_FULL_RECT)
+	m.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for s in ["left", "right", "top", "bottom"]:
 		m.add_theme_constant_override("margin_" + s, 18)
 	m.add_theme_constant_override("margin_top", 56)
@@ -28,7 +28,7 @@ func _ready() -> void:
 	var name := title_text if title_text != "" else path.get_file()
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 10)
-	var back := UI.button("رجوع", queue_free, "ghost", "x")
+	var back := UI.button("", queue_free, "ghost", "x")
 	hb.add_child(back)
 	var t := UI.label(name, 24, UI.TEXT)
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -65,7 +65,7 @@ func _info(t: String) -> void:
 	box.add_child(l)
 
 func _text(t: String) -> void:
-	var tb := UI.button("نسخ المحتوى", func(): pass, "soft", "copy")
+	var tb := UI.button("نسخ", func(): pass, "soft", "copy")
 	tb.pressed.connect(func():
 		DisplayServer.clipboard_set(t)
 		UI.toast("تم النسخ"))
@@ -121,7 +121,7 @@ func _zip(bytes: PackedByteArray, name: String) -> void:
 		return
 	var files: PackedStringArray = zr.get_files()
 	_info("%d ملف — اضغط ملفاً لعرضه" % files.size())
-	var ex := UI.button("استخراج الكل إلى مجلد ZenoChat", func(): pass, "gold", "folder")
+	var ex := UI.button("استخراج الكل", func(): pass, "gold", "folder")
 	ex.pressed.connect(func():
 		var n := _extract(zr, files, name.get_basename())
 		UI.toast("تم استخراج %d ملف" % n if n > 0 else "تعذر الاستخراج"))
@@ -151,6 +151,7 @@ func _zip(bytes: PackedByteArray, name: String) -> void:
 			var s: Control = (load("res://scripts/file_viewer_screen.gd") as GDScript).new()
 			s.title_text = p
 			s.mem_bytes = zr.read_file(p)
+			s.set_anchors_preset(Control.PRESET_FULL_RECT)
 			get_parent().add_child(s))
 		list.add_child(b)
 

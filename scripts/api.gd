@@ -1279,6 +1279,7 @@ func open_viewer(host: Node, p: String, title: String) -> void:
 	var s: Control = (load("res://scripts/file_viewer_screen.gd") as GDScript).new()
 	s.path = p
 	s.title_text = title
+	s.set_anchors_preset(Control.PRESET_FULL_RECT)
 	host.add_child(s)
 
 func list_downloads() -> Array:
