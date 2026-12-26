@@ -696,7 +696,7 @@ class Avatar extends Control:
 		if str(p.get("username", "")) == "zeno_ai":
 			special = UI.icon("sparkles")
 		elif str(p.get("username", "")) == "zune_ai":
-			special = UI.icon("eye")
+			special = null
 		is_bot = bool(p.get("is_bot", false)) if p.get("is_bot", false) != null else false
 		if special != null:
 			is_bot = false
@@ -711,6 +711,8 @@ class Avatar extends Control:
 		if special != null:
 			color = UI.GOLD
 		photo = null
+		if str(p.get("username", "")) == "zune_ai":
+			photo = load("res://icons/zune_avatar.png")
 		url = str(p.get("avatar_url", "")) if p.get("avatar_url", "") != null else ""
 		queue_redraw()
 		if url != "":
