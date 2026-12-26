@@ -1715,6 +1715,14 @@ func _bubble_content(m: Dictionary, mine: bool, grouped: bool, prof, kind: Strin
 		fb.pressed.connect(func(): _open_file(mp, fnm))
 		inner.add_child(fb)
 		body_text = ""
+	var think_txt := ""
+	if kind == "text":
+		var ti := body_text.find("[[think]]")
+		if ti >= 0:
+			var te := body_text.find("[[/think]]", ti)
+			var tend: int = te if te >= 0 else body_text.length()
+			think_txt = body_text.substr(ti + 9, tend - ti - 9).strip_edges()
+			body_text = body_text.substr(0, ti).strip_edges()
 	if body_text != "" and not (kind == "image" and body_text == ""):
 		var tcol: Color = UI.INK if mine else UI.TEXT
 		var want := UI.font.get_string_size(Markup.strip(body_text), HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x + 26.0
@@ -1753,6 +1761,23 @@ func _bubble_content(m: Dictionary, mine: bool, grouped: bool, prof, kind: Strin
 			body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			body.custom_minimum_size.x = clampf(want, 40.0, maxw)
 			inner.add_child(body)
+	if think_txt != "":
+		var tl := UI.label(think_txt, 22, Color(UI.MUTED, 0.95))
+		tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		tl.custom_minimum_size.x = 440
+		tl.visible = false
+		var tbn := Button.new()
+		tbn.flat = true
+		tbn.text = "💭 مسار التفكير"
+		tbn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		tbn.add_theme_font_size_override("font_size", 22)
+		for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+			tbn.add_theme_color_override(k, UI.GOLD)
+		tbn.pressed.connect(func():
+			tl.visible = not tl.visible
+			tbn.text = "💭 إخفاء مسار التفكير" if tl.visible else "💭 مسار التفكير")
+		inner.add_child(tbn)
+		inner.add_child(tl)
 	if kind == "poll":
 		var pb := VBoxContainer.new()
 		pb.add_theme_constant_override("separation", 6)
@@ -1812,6 +1837,29 @@ func _add_plain(inner: Control, t: String, tcol: Color, maxw: float) -> void:
 	rt.custom_minimum_size.x = maxw
 	inner.add_child(rt)
 
+## سحب أفقي سلس بقصور ذاتي، ولا يعترض السحب العمودي للمحادثة
+func _smooth_hdrag(hs: ScrollContainer) -> void:
+	hs.scroll_deadzone = 100000
+	var st := {"vel": 0.0, "down": false, "lock": 0}
+	hs.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+			st.down = ev.pressed
+			if ev.pressed:
+				st.vel = 0.0
+				st.lock = 0
+			elif absf(float(st.vel)) > 2.0 and int(st.lock) == 1:
+				var tw := hs.create_tween()
+				tw.tween_property(hs, "scroll_horizontal", hs.scroll_horizontal - int(float(st.vel) * 14.0), 0.6).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		elif ev is InputEventMouseMotion and bool(st.down):
+			var rx: float = ev.relative.x
+			var ry: float = ev.relative.y
+			if int(st.lock) == 0 and (absf(rx) + absf(ry)) > 3.0:
+				st.lock = 1 if absf(rx) > absf(ry) else 2
+			if int(st.lock) == 1:
+				hs.scroll_horizontal -= int(rx)
+				st.vel = rx
+				hs.accept_event())
+
 func _add_code_block(inner: Control, lang: String, code: String, maxw: float) -> void:
 	var pc := PanelContainer.new()
 	var sb := StyleBoxFlat.new()
@@ -1861,7 +1909,7 @@ func _add_code_block(inner: Control, lang: String, code: String, maxw: float) ->
 	var hs := ScrollContainer.new()
 	hs.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	hs.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	hs.scroll_deadzone = 6
+	_smooth_hdrag(hs)
 	hs.custom_minimum_size = Vector2(maxw - 30, float(code.count("\n") + 1) * 31.0 + 12.0)
 	hs.add_child(cl)
 	v.add_child(hs)

@@ -1282,11 +1282,17 @@ func open_viewer(host: Node, p: String, title: String) -> void:
 	s.set_anchors_preset(Control.PRESET_FULL_RECT)
 	host.add_child(s)
 
+func _walk(dir: String, rel: String, out: Array) -> void:
+	for fn in DirAccess.get_files_at(dir):
+		var fp: String = dir.path_join(fn)
+		out.append({"name": rel + fn, "path": fp, "time": FileAccess.get_modified_time(fp)})
+	for sub in DirAccess.get_directories_at(dir):
+		_walk(dir.path_join(sub), rel + sub + "/", out)
+
 func list_downloads() -> Array:
 	var out: Array = []
 	for d in downloads_dirs():
-		for fn in DirAccess.get_files_at(str(d)):
-			out.append({"name": fn, "path": str(d).path_join(fn), "time": FileAccess.get_modified_time(str(d).path_join(fn))})
+		_walk(str(d), "", out)
 	out.sort_custom(func(a, b): return a.time > b.time)
 	return out
 

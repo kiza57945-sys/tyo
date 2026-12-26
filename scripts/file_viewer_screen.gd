@@ -123,10 +123,15 @@ func _zip(bytes: PackedByteArray, name: String) -> void:
 	var files: PackedStringArray = zr.get_files()
 	_info("%d ملف — اضغط ملفاً لعرضه" % files.size())
 	var ex := UI.button("استخراج الكل", func(): pass, "gold", "folder")
-	ex.pressed.connect(func():
-		var n := _extract(zr, files, name.get_basename())
-		UI.toast("تم استخراج %d ملف" % n if n > 0 else "تعذر الاستخراج"))
 	box.add_child(ex)
+	var st := UI.label("", 22, UI.GOLD)
+	st.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(st)
+	ex.pressed.connect(func():
+		st.text = "جارٍ الاستخراج…"
+		await get_tree().process_frame
+		var cnt := _extract(zr, files, name.get_basename())
+		st.text = ("✓ تم استخراج %d ملف إلى مجلد ZenoChat — افتحها من «التنزيلات» في القائمة" % cnt) if cnt > 0 else "✗ تعذر الاستخراج")
 	var sc := _scroll()
 	var list := VBoxContainer.new()
 	list.add_theme_constant_override("separation", 8)
@@ -157,9 +162,11 @@ func _zip(bytes: PackedByteArray, name: String) -> void:
 		list.add_child(b)
 
 func _extract(zr: ZIPReader, files: PackedStringArray, folder: String) -> int:
-	var n := 0
+	folder = folder.replace("/", "_")
 	for d in Api.downloads_dirs():
 		var root: String = str(d).path_join(folder)
+		var n := 0
+		var ok := true
 		for fp in files:
 			if fp.ends_with("/") or ".." in fp:
 				continue
@@ -167,11 +174,11 @@ func _extract(zr: ZIPReader, files: PackedStringArray, folder: String) -> int:
 			DirAccess.make_dir_recursive_absolute(dst.get_base_dir())
 			var f := FileAccess.open(dst, FileAccess.WRITE)
 			if f == null:
-				n = 0
+				ok = false
 				break
 			f.store_buffer(zr.read_file(fp))
 			f.close()
 			n += 1
-		if n > 0:
+		if ok and n > 0:
 			return n
-	return n
+	return 0

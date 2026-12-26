@@ -1,5 +1,10 @@
 import { admin } from "./db.ts";
 import { systemPrompt, BOT_README } from "./prompt.ts";
+import { pinSearch, fetchBytes } from "./pin.ts";
+
+const THINK_RULE = "\n\nمسار التفكير: ابدأ ردّك دائماً بكتلة <<<THINK>>> تشرح فيها بإيجاز (من 2 إلى 5 نقاط قصيرة) كيف فهمت السؤال وما الخطوات والاعتبارات التي أوصلتك للجواب، ثم <<<ENDTHINK>>>، ثم اكتب الجواب النهائي مباشرة. لا تكرر الجواب داخل كتلة التفكير.";
+const PIN = /^\s*(?:@zeno(?:_ai)?\s+)?\/?(pin|pinterest|بينترست|بنترست|بينتريست)\s+([\s\S]+)/i;
+const stripThink = (t: string) => t.replace(/\n*\[\[think\]\][\s\S]*?\[\[\/think\]\]/g, "");
 import { strToU8, zipSync } from "npm:fflate@0.8.2";
 import { textAI, imageAI, type Msg } from "./providers.ts";
 import { webSearch, pageText, SEARCH_CMD, NEEDS_WEB, type Hit } from "./search.ts";
@@ -58,10 +63,11 @@ Deno.serve(async (req) => {
     const body: string = msg.body;
     const say = async (text: string) => { await admin.from("messages").insert({ conversation_id: msg.conversation_id, sender_id: zeno.id, body: text.slice(0, 3800), kind: "text" }); };
 
-    let mode: "image" | "sticker" | "text" | null = null; let prompt = "";
+    let mode: "image" | "sticker" | "text" | "pin" | null = null; let prompt = "";
     let forceWeb = false;
     let m: RegExpMatchArray | null;
-    if ((m = body.match(STICKER))) { mode = "sticker"; prompt = m[2]; }
+    if ((m = body.match(PIN))) { mode = "pin"; prompt = m[2].trim().slice(0, 100); }
+    else if ((m = body.match(STICKER))) { mode = "sticker"; prompt = m[2]; }
     else if ((m = body.match(IMAGINE))) { mode = "image"; prompt = m[2]; }
     else if ((m = body.match(SEARCH_CMD))) { mode = "text"; prompt = m[2]; forceWeb = true; }
     else if ((m = body.match(ASK))) { mode = "text"; prompt = m[1] || "مرحباً"; }
@@ -82,8 +88,8 @@ Deno.serve(async (req) => {
         const { data: hist } = await admin.from("messages").select("sender_id,body,kind,profiles(display_name)")
           .eq("conversation_id", msg.conversation_id).eq("kind", "text").lte("id", msg.id).order("id", { ascending: false }).limit(20);
         const msgs = (hist ?? []).reverse().map((h: any) => h.sender_id === zeno.id
-          ? { role: "assistant", content: h.body }
-          : { role: "user", content: (conv?.kind === "direct" ? "" : `${h.profiles?.display_name ?? "مستخدم"}: `) + h.body.replace(ASK, "$1") });
+          ? { role: "assistant", content: stripThink(h.body) }
+          : { role: "user", content: (conv?.kind === "direct" ? "" : `${h.profiles?.display_name ?? "مستخدم"}: `) + stripThink(h.body).replace(ASK, "$1") });
         msgs[msgs.length - 1] = { role: "user", content: prompt };
 
         let web = ""; let hits: Hit[] = [];
@@ -98,7 +104,7 @@ Deno.serve(async (req) => {
           else if (forceWeb) web = "\n\nحاول المستخدم البحث لكن لم تظهر نتائج. قل له ذلك بصراحة وأجب بما تعرفه مع التنبيه أنه قد يكون قديماً.";
         }
         const wantsFile = WANTS_FILE.test(prompt);
-        const raw = await textAI([{ role: "system", content: systemPrompt(String(me?.display_name ?? "مستخدم"), web) }, ...msgs], wantsFile ? 6000 : 1000);
+        const raw = await textAI([{ role: "system", content: systemPrompt(String(me?.display_name ?? "مستخدم"), web) + (wantsFile ? "" : THINK_RULE) }, ...msgs], wantsFile ? 6000 : 1000);
         const { rest, files } = extractFiles(raw);
 
         if (files.length) {
@@ -129,8 +135,39 @@ Deno.serve(async (req) => {
           await admin.from("messages").insert({ conversation_id: msg.conversation_id, sender_id: zeno.id, body: name.slice(0, 150), kind: "file", media_path: path });
         } else {
           let out = rest || raw;
+          let think = "";
+          const tm = out.match(/<<<THINK>>>([\s\S]*?)(?:<<<ENDTHINK>>>|$)/);
+          if (tm) { think = tm[1].trim(); out = out.replace(tm[0], "").trim(); }
+          out = out.replace(/<<<ENDTHINK>>>/g, "").trim() || raw;
           if (hits.length) out = out.slice(0, 3300) + "\n\n🔎 المصادر:\n" + hits.slice(0, 3).map((h, i) => `${i + 1}. ${h.url}`).join("\n");
+          if (think) out = out.slice(0, 3000) + "\n\n[[think]]" + think.slice(0, 700) + "[[/think]]";
           await say(out);
+        }
+      } else if (mode === "pin") {
+        const pins = await pinSearch(prompt, 4);
+        if (!pins.length) { await say("ما لقيت نتائج في بينترست الآن 😕 جرّب كلمات أخرى."); }
+        else {
+          let sent = 0; let vids = 0;
+          for (const p of pins) {
+            if (sent >= 4) break;
+            const b = await fetchBytes(p.img, 4_500_000);
+            if (!b) continue;
+            const path = `${msg.conversation_id}/zeno-pin-${Date.now()}-${sent}.jpg`;
+            const up = await admin.storage.from("chat-media").upload(path, b, { contentType: "image/jpeg" });
+            if (up.error) continue;
+            await admin.from("messages").insert({ conversation_id: msg.conversation_id, sender_id: zeno.id, body: (p.title || prompt).slice(0, 200), kind: "image", media_path: path });
+            sent++;
+            if (p.video && vids < 2) {
+              const vb = await fetchBytes(p.video, 8_000_000);
+              if (vb) {
+                const vp = `${msg.conversation_id}/zeno-pin-${Date.now()}-v${vids}.mp4`;
+                const vu = await admin.storage.from("chat-media").upload(vp, vb, { contentType: "video/mp4" });
+                if (!vu.error) { await admin.from("messages").insert({ conversation_id: msg.conversation_id, sender_id: zeno.id, body: `pinterest-${vids + 1}.mp4`, kind: "file", media_path: vp }); vids++; }
+              }
+            }
+          }
+          if (!sent) await say("وجدت نتائج لكن تعذّر تنزيل الصور الآن، أعد المحاولة 🙏");
+          else await say(`🔎 من بينترست: ${sent} صور${vids ? ` و${vids} فيديو (ملف قابل للتنزيل)` : ""} لـ «${prompt}»`);
         }
       } else {
         const caption = prompt;
