@@ -1852,14 +1852,19 @@ func _add_code_block(inner: Control, lang: String, code: String, maxw: float) ->
 	v.add_child(hb)
 	var cl := Label.new()
 	cl.text = code
-	cl.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	cl.autowrap_mode = TextServer.AUTOWRAP_OFF
 	cl.text_direction = Control.TEXT_DIRECTION_LTR
 	cl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	cl.add_theme_font_override("font", UI.font_mono)
 	cl.add_theme_font_size_override("font_size", 22)
 	cl.add_theme_color_override("font_color", Color("e6edf3"))
-	cl.custom_minimum_size.x = maxw - 30
-	v.add_child(cl)
+	var hs := ScrollContainer.new()
+	hs.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	hs.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	hs.scroll_deadzone = 6
+	hs.custom_minimum_size = Vector2(maxw - 30, float(code.count("\n") + 1) * 31.0 + 12.0)
+	hs.add_child(cl)
+	v.add_child(hs)
 	inner.add_child(pc)
 
 func _sticker_content(m: Dictionary, mine: bool, grouped: bool, prof) -> Control:

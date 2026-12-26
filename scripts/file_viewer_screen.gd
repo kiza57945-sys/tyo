@@ -57,6 +57,7 @@ func _scroll() -> ScrollContainer:
 	var sc := ScrollContainer.new()
 	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.scroll_deadzone = 6
 	box.add_child(sc)
 	return sc
 
@@ -79,17 +80,17 @@ func _text(t: String) -> void:
 	sb.set_corner_radius_all(14)
 	sb.set_content_margin_all(14)
 	pc.add_theme_stylebox_override("panel", sb)
-	pc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var l := Label.new()
 	l.text = t.substr(0, 60000)
-	l.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	l.autowrap_mode = TextServer.AUTOWRAP_OFF
 	l.text_direction = Control.TEXT_DIRECTION_LTR
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	l.add_theme_font_override("font", UI.font_mono)
 	l.add_theme_font_size_override("font_size", 22)
 	l.add_theme_color_override("font_color", Color("e6edf3"))
-	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pc.add_child(l)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	sc.scroll_deadzone = 6
 	sc.add_child(pc)
 
 func _image(bytes: PackedByteArray, ext: String) -> void:
