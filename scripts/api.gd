@@ -1471,3 +1471,26 @@ func dev_reject_recovery(rid: int) -> bool:
 
 func register_push(tok: String) -> bool:
 	return await rpc_ok("register_push", {"tok": tok})
+
+
+# ---------------------------------------------------------------- ملصقات متحركة من الإنترنت
+## يبحث في مكتبة الملصقات المتحركة. يرجع [{cp, name, gif, thumb}]
+func sticker_search(q: String) -> Array:
+	var r: Dictionary = await call_api(HTTPClient.METHOD_POST, "/functions/v1/sticker-search", {"q": q})
+	if r.ok and typeof(r.data) == TYPE_DICTIONARY and typeof(r.data.get("items")) == TYPE_ARRAY:
+		return r.data.items
+	return []
+
+## يحمّل بايتات من رابط عام (بلا مصادقة). فارغ عند الفشل
+func http_bytes(u: String, timeout := 40.0) -> PackedByteArray:
+	var h := HTTPRequest.new()
+	h.timeout = timeout
+	add_child(h)
+	if h.request(u) != OK:
+		h.queue_free()
+		return PackedByteArray()
+	var res: Array = await h.request_completed
+	h.queue_free()
+	if int(res[0]) == HTTPRequest.RESULT_SUCCESS and int(res[1]) == 200:
+		return res[3]
+	return PackedByteArray()

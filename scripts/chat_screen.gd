@@ -326,10 +326,26 @@ func _build_stickers() -> Control:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
 	pc.add_child(v)
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 8)
+	v.add_child(tabs)
+	var t_mine := UI.button("ملصقاتي", func(): _st_tab(false), "gold")
+	var t_net := UI.button("متحركة 🌐", func(): _st_tab(true), "soft")
+	var t_ai := UI.button("✨ ذكاء اصطناعي", _st_ai, "soft")
+	for tb in [t_mine, t_net, t_ai]:
+		tb.custom_minimum_size.y = 64
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tb.add_theme_font_size_override("font_size", 21)
+		tabs.add_child(tb)
+	st_tab_btns = [t_mine, t_net]
 	var sc := KScroll.new()
 	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	v.add_child(sc)
+	st_mine_scroll = sc
+	st_online = _build_online_stickers()
+	st_online.visible = false
+	v.add_child(st_online)
 	var g := GridContainer.new()
 	g.columns = 4
 	g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -358,10 +374,114 @@ func _build_stickers() -> Control:
 	return pc
 
 var st_grid: GridContainer
+var st_tab_btns: Array = []
+var st_mine_scroll: Control
+var st_online: Control
+var st_online_grid: GridContainer
+var st_online_edit: LineEdit
+var st_online_ver := 0
+var st_save_only := false
 var saved_nodes: Array = []
 var shimmer_node: Control
 
-## الملصقات المحفوظة من الآخرين (ملفات PNG محلية)
+func _st_tab(online: bool) -> void:
+	st_mine_scroll.visible = not online
+	st_online.visible = online
+	for i in 2:
+		var b: Button = st_tab_btns[i]
+		var on := (i == 1) == online
+		b.add_theme_stylebox_override("normal", UI.box(UI.GOLD if on else UI.PANEL, 18, UI.LINE, 1))
+		b.add_theme_color_override("font_color", Color.BLACK if on else UI.TEXT)
+	if online and st_online_grid.get_child_count() == 0:
+		_online_search("")
+
+func _st_ai() -> void:
+	sticker_panel.visible = false
+	input.text = "/sticker "
+	input.caret_column = input.text.length()
+	input.grab_focus()
+	UI.toast("اكتب وصف الملصق ثم أرسل ✨")
+
+func _build_online_stickers() -> Control:
+	var v := VBoxContainer.new()
+	v.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_theme_constant_override("separation", 8)
+	st_online_edit = UI.field("ابحث: قطة، ضحك، حب، نار…")
+	st_online_edit.text_submitted.connect(func(t: String): _online_search(t))
+	v.add_child(st_online_edit)
+	var sc := KScroll.new()
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(sc)
+	var g := GridContainer.new()
+	g.columns = 4
+	g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	g.add_theme_constant_override("h_separation", 8)
+	g.add_theme_constant_override("v_separation", 8)
+	sc.add_child(g)
+	st_online_grid = g
+	return v
+
+func _online_search(q: String) -> void:
+	st_online_ver += 1
+	var ver := st_online_ver
+	for c in st_online_grid.get_children():
+		c.queue_free()
+	var wait := UI.label("جارٍ البحث…", 22, UI.MUTED)
+	st_online_grid.add_child(wait)
+	var items: Array = await Api.sticker_search(q.strip_edges())
+	if not is_inside_tree() or ver != st_online_ver:
+		return
+	for c in st_online_grid.get_children():
+		c.queue_free()
+	if items.is_empty():
+		st_online_grid.add_child(UI.label("لا نتائج أو لا يوجد اتصال", 22, UI.MUTED))
+		return
+	for it in items:
+		var item: Dictionary = it
+		var b := TextureButton.new()
+		b.ignore_texture_size = true
+		b.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
+		b.custom_minimum_size = Vector2(150, 150)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.pressed.connect(func():
+			Fx.bounce(b)
+			UI.sheet("ملصق متحرك", [
+				{"text": "إرسال", "icon": "send", "cb": func(): _online_send(item, false)},
+				{"text": "حفظ في ملصقاتي", "icon": "star", "cb": func(): _online_send(item, true)}]))
+		st_online_grid.add_child(b)
+		_load_thumb(b, str(item.get("thumb", "")), ver)
+
+func _load_thumb(b: TextureButton, u: String, ver: int) -> void:
+	var bytes: PackedByteArray = await Api.http_bytes(u, 20.0)
+	if bytes.is_empty() or not is_instance_valid(b) or ver != st_online_ver:
+		return
+	var img := Image.new()
+	if img.load_svg_from_buffer(bytes, 4.0) != OK:
+		return
+	b.texture_normal = ImageTexture.create_from_image(img)
+
+func _online_send(item: Dictionary, save_only: bool) -> void:
+	UI.toast("جارٍ التحميل…")
+	var bytes: PackedByteArray = await Api.http_bytes(str(item.get("gif", "")), 60.0)
+	if bytes.size() < 14 or bytes.slice(0, 3).get_string_from_ascii() != "GIF":
+		UI.toast("تعذر تحميل الملصق")
+		return
+	var fn := "%s/%d.gif" % [_saved_dir(), Time.get_ticks_usec()] if save_only else "user://send_tmp.gif"
+	if save_only:
+		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(_saved_dir()))
+	var f := FileAccess.open(fn, FileAccess.WRITE)
+	if f == null:
+		UI.toast("تعذر الحفظ")
+		return
+	f.store_buffer(bytes)
+	f.close()
+	if save_only:
+		UI.toast("⭐ حُفظ في ملصقاتي")
+	else:
+		_send_gif(fn)
+
+## الملصقات المحفوظة (PNG وGIF محلية)
 func _saved_dir() -> String:
 	return "user://saved_stickers"
 
@@ -374,23 +494,40 @@ func _fill_saved() -> void:
 	if d == null:
 		return
 	for fn in d.get_files():
-		if not fn.ends_with(".png"):
-			continue
-		var img := Image.load_from_file(_saved_dir() + "/" + fn)
-		if img == null:
+		var path := _saved_dir() + "/" + fn
+		var is_gif := fn.ends_with(".gif")
+		if not (fn.ends_with(".png") or is_gif):
 			continue
 		var b := TextureButton.new()
-		b.texture_normal = ImageTexture.create_from_image(img)
 		b.ignore_texture_size = true
 		b.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
 		b.custom_minimum_size = Vector2(150, 150)
-		var path := _saved_dir() + "/" + fn
+		if is_gif:
+			var gd := GifDecoder.decode(FileAccess.get_file_as_bytes(path), 128, 1)
+			if gd.frames.is_empty():
+				continue
+			b.texture_normal = ImageTexture.create_from_image(gd.frames[0])
+		else:
+			var img := Image.load_from_file(path)
+			if img == null:
+				continue
+			b.texture_normal = ImageTexture.create_from_image(img)
 		b.pressed.connect(func():
 			Fx.bounce(b)
-			_send_saved(path))
+			if is_gif:
+				_send_gif(path)
+			else:
+				_send_saved(path))
+		b.gui_input.connect(func(e: InputEvent):
+			if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_RIGHT and e.pressed:
+				_saved_delete(path))
 		st_grid.add_child(b)
 		st_grid.move_child(b, 1)
 		saved_nodes.append(b)
+
+func _saved_delete(path: String) -> void:
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	_fill_saved()
 
 func _send_saved(path: String) -> void:
 	if sending:
@@ -457,7 +594,7 @@ func _text_to_gif(t: String) -> void:
 		_send_gif("user://send_tmp.gif"))
 	add_child(g)
 
-func _pick_gif() -> void:
+func _pick_gif(save_only := false) -> void:
 	if not DisplayServer.has_feature(DisplayServer.FEATURE_NATIVE_DIALOG_FILE):
 		UI.toast("اختيار الملفات غير مدعوم على هذا الجهاز")
 		return
@@ -465,9 +602,24 @@ func _pick_gif() -> void:
 		PackedStringArray(["*.gif;ملصقات GIF;image/gif"]),
 		func(ok: bool, paths: PackedStringArray, _f: int):
 			if ok and not paths.is_empty():
-				_send_gif.call_deferred(paths[0]))
+				if save_only:
+					_save_gif_file.call_deferred(paths[0])
+				else:
+					_send_gif.call_deferred(paths[0]))
 	if err != OK:
 		UI.toast("تعذر فتح الملفات")
+
+func _save_gif_file(path: String) -> void:
+	var bytes := FileAccess.get_file_as_bytes(path)
+	if bytes.size() < 14 or bytes.slice(0, 3).get_string_from_ascii() != "GIF" or bytes.size() > 3 * 1024 * 1024:
+		UI.toast("الملف ليس GIF صالحاً (الحد 3MB)")
+		return
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(_saved_dir()))
+	var f := FileAccess.open("%s/%d.gif" % [_saved_dir(), Time.get_ticks_usec()], FileAccess.WRITE)
+	f.store_buffer(bytes)
+	f.close()
+	UI.toast("⭐ حُفظ في ملصقاتي")
+	_fill_saved()
 
 func _send_gif(path: String) -> void:
 	if sending:
@@ -500,10 +652,13 @@ func _sticker_menu() -> void:
 	UI.sheet("صنع ملصق", [
 		{"text": "ملصق GIF متحرك", "icon": "sparkles", "cb": _pick_gif},
 		{"text": "ملصق من صورة المعرض", "icon": "image", "cb": func(): _pick_sticker(false)},
+		{"text": "حفظ ملصق من المعرض في ملصقاتي", "icon": "star", "cb": func(): _pick_sticker(false, true)},
+		{"text": "حفظ GIF في ملصقاتي", "icon": "star", "cb": func(): _pick_gif(true)},
 		{"text": "ملصق صوتي (صورة + صوت حتى 5 ثوانٍ)", "icon": "mic", "cb": func(): _pick_sticker(true)}])
 
-func _pick_sticker(with_sound: bool) -> void:
+func _pick_sticker(with_sound: bool, save_only := false) -> void:
 	st_sound = with_sound
+	st_save_only = save_only
 	if st_photo == null:
 		st_photo = Photo.new()
 		st_photo.mode = "media"
@@ -512,6 +667,13 @@ func _pick_sticker(with_sound: bool) -> void:
 	st_photo.pick()
 
 func _on_sticker_image(_jpg: PackedByteArray, img: Image) -> void:
+	if st_save_only:
+		st_save_only = false
+		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(_saved_dir()))
+		StickerMaker.stickerize(img).save_png("%s/%d.png" % [_saved_dir(), Time.get_ticks_usec()])
+		UI.toast("⭐ حُفظ في ملصقاتي")
+		_fill_saved()
+		return
 	var sound := {}
 	if st_sound:
 		sound = await _record_sticker_sound()
