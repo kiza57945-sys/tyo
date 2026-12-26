@@ -4,6 +4,7 @@ const KScroll := preload("res://scripts/kscroll.gd")
 
 const Photo := preload("res://scripts/photo.gd")
 const Stickers := preload("res://scripts/stickers.gd")
+const GifEnc := preload("res://scripts/gif_encoder.gd")
 
 signal closed
 signal open_info(conv)
@@ -648,12 +649,106 @@ func _send_gif(path: String) -> void:
 	else:
 		UI.toast("تعذر إرسال الـ GIF")
 
+# ---------------------------------------------------------------- ملصق متحرك من فيديو
+func _pick_video() -> void:
+	if BgNotify.bridge() == null:
+		UI.toast("هذه الميزة تعمل على أندرويد فقط")
+		return
+	if not DisplayServer.has_feature(DisplayServer.FEATURE_NATIVE_DIALOG_FILE):
+		UI.toast("اختيار الملفات غير مدعوم على هذا الجهاز")
+		return
+	var err := DisplayServer.file_dialog_show("اختر فيديو", "", "", false, DisplayServer.FILE_DIALOG_MODE_OPEN_FILE,
+		PackedStringArray(["*.mp4,*.mov,*.3gp,*.webm,*.mkv;فيديو;video/*"]),
+		func(ok: bool, paths: PackedStringArray, _f: int):
+			if ok and not paths.is_empty():
+				_video_choose.call_deferred(paths[0]))
+	if err != OK:
+		UI.toast("تعذر فتح الملفات")
+
+func _video_choose(src: String) -> void:
+	var f := FileAccess.open(src, FileAccess.READ)
+	if f == null:
+		UI.toast("تعذر قراءة الفيديو")
+		return
+	if f.get_length() > 80 * 1024 * 1024:
+		UI.toast("الفيديو كبير (الحد 80MB)")
+		return
+	var tmp := "user://vid_tmp.mp4"
+	var w := FileAccess.open(tmp, FileAccess.WRITE)
+	if w == null:
+		return
+	while f.get_position() < f.get_length():
+		w.store_buffer(f.get_buffer(1048576))
+	w.close()
+	f.close()
+	var abs_tmp := ProjectSettings.globalize_path(tmp)
+	var dur_ms: int = int(BgNotify.bridge().videoDurationMs(abs_tmp))
+	if dur_ms <= 0:
+		UI.toast("تعذر قراءة الفيديو. إن لم تثبّت آخر APK فثبّته")
+		return
+	var opts: Array = []
+	for sec in [3, 6, 10]:
+		var sc: int = sec
+		if dur_ms >= sc * 1000 or sc == 3:
+			opts.append({"text": "أول %d ثوانٍ" % sc, "icon": "play", "cb": func(): _video_make(abs_tmp, 0, sc * 1000)})
+	if dur_ms > 12000:
+		opts.append({"text": "10 ثوانٍ من المنتصف", "icon": "play", "cb": func(): _video_make(abs_tmp, dur_ms / 2 - 5000, 10000)})
+	UI.sheet("مدة الملصق (الفيديو %d ثانية)" % int(dur_ms / 1000.0), opts)
+
+func _video_make(abs_tmp: String, start_ms: int, dur_ms: int) -> void:
+	if sending:
+		return
+	sending = true
+	sticker_panel.visible = false
+	UI.toast("جارٍ تجهيز الملصق المتحرك… قد يستغرق دقيقة")
+	var dir := ProjectSettings.globalize_path("user://vid_frames")
+	var out := [0, PackedByteArray()]
+	var th := Thread.new()
+	th.start(func():
+		var d := DirAccess.open("user://")
+		if d.dir_exists("vid_frames"):
+			var fd := DirAccess.open("user://vid_frames")
+			for fn in fd.get_files():
+				fd.remove(fn)
+		var n: int = int(BgNotify.bridge().extractFrames(abs_tmp, dir, start_ms, dur_ms, 8, 256))
+		out[0] = n
+		if n < 2:
+			return
+		var frames: Array = []
+		for i in n:
+			var im := Image.load_from_file("%s/f%03d.jpg" % [dir, i])
+			if im != null:
+				frames.append(im)
+		for side in [256, 208, 168, 136, 112]:
+			var gif: PackedByteArray = GifEnc.encode(frames, 12, true, side)
+			out[1] = gif
+			if gif.size() <= 2900 * 1024:
+				break)
+	while th.is_alive():
+		await get_tree().process_frame
+		if not is_inside_tree():
+			th.wait_to_finish()
+			return
+	th.wait_to_finish()
+	sending = false
+	var gif_bytes: PackedByteArray = out[1]
+	if gif_bytes.size() < 14 or gif_bytes.size() > 3 * 1024 * 1024:
+		UI.toast("تعذر إنشاء الملصق (الفيديو طويل أو ثقيل). جرّب مدة أقصر")
+		return
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(_saved_dir()))
+	var sp := "%s/%d.gif" % [_saved_dir(), Time.get_ticks_usec()]
+	var sf := FileAccess.open(sp, FileAccess.WRITE)
+	sf.store_buffer(gif_bytes)
+	sf.close()
+	_send_gif(sp)
+
 func _sticker_menu() -> void:
 	UI.sheet("صنع ملصق", [
 		{"text": "ملصق GIF متحرك", "icon": "sparkles", "cb": _pick_gif},
 		{"text": "ملصق من صورة المعرض", "icon": "image", "cb": func(): _pick_sticker(false)},
 		{"text": "حفظ ملصق من المعرض في ملصقاتي", "icon": "star", "cb": func(): _pick_sticker(false, true)},
 		{"text": "حفظ GIF في ملصقاتي", "icon": "star", "cb": func(): _pick_gif(true)},
+		{"text": "ملصق متحرك من فيديو (بلا صوت)", "icon": "play", "cb": _pick_video},
 		{"text": "ملصق صوتي (صورة + صوت حتى 5 ثوانٍ)", "icon": "mic", "cb": func(): _pick_sticker(true)}])
 
 func _pick_sticker(with_sound: bool, save_only := false) -> void:
@@ -685,7 +780,11 @@ func _on_sticker_image(_jpg: PackedByteArray, img: Image) -> void:
 	sticker_panel.visible = false
 	UI.toast("جارٍ تجهيز الملصق…")
 	await get_tree().process_frame
-	var png := StickerMaker.stickerize(img).save_png_to_buffer()
+	var sticker_img := StickerMaker.stickerize(img)
+	var png := sticker_img.save_png_to_buffer()
+	if not st_sound:
+		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(_saved_dir()))
+		sticker_img.save_png("%s/%d.png" % [_saved_dir(), Time.get_ticks_usec()])
 	var path: String = await Api.upload_sticker(str(conv.id), png)
 	var body := ""
 	if path != "" and not sound.is_empty():
@@ -2086,6 +2185,7 @@ func _sticker_content(m: Dictionary, mine: bool, grouped: bool, prof) -> Control
 			str(prof.get("role", "")) == "developer", UI.tone(str(prof.get("username", prof.display_name))).lightened(0.35)))
 	var path = m.get("media_path", null)
 	if path != null and str(path) != "":
+		Fx.pop(v)
 		if str(path).ends_with(".gif"):
 			var gv := GifView.new()
 			gv.load_path(str(path))

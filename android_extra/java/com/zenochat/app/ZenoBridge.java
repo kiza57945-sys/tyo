@@ -5,7 +5,11 @@ import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.media.MediaMetadataRetriever;
 import android.net.Uri;
+import java.io.File;
+import java.io.FileOutputStream;
 import android.os.Build;
 import android.os.PowerManager;
 import android.provider.Settings;
@@ -135,5 +139,55 @@ public final class ZenoBridge {
         if (c == null) return false;
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
         return nm != null && (Build.VERSION.SDK_INT < 24 || nm.areNotificationsEnabled());
+    }
+
+    /** مدة الفيديو بالمللي ثانية (0 عند الفشل). */
+    public static int videoDurationMs(String path) {
+        MediaMetadataRetriever r = new MediaMetadataRetriever();
+        try {
+            r.setDataSource(path);
+            String d = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+            return d == null ? 0 : (int) Long.parseLong(d);
+        } catch (Throwable t) {
+            return 0;
+        } finally {
+            try { r.release(); } catch (Throwable ignored) {}
+        }
+    }
+
+    /** يستخرج إطارات JPEG من فيديو إلى مجلد. يرجع عدد الإطارات (0 عند الفشل). */
+    public static int extractFrames(String path, String outDir, int startMs, int durMs, int fps, int maxSide) {
+        MediaMetadataRetriever r = new MediaMetadataRetriever();
+        int n = 0;
+        try {
+            r.setDataSource(path);
+            File dir = new File(outDir);
+            dir.mkdirs();
+            String d = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+            long total = d == null ? 0 : Long.parseLong(d);
+            long end = Math.min(total, (long) startMs + durMs);
+            long step = Math.max(40, 1000 / Math.max(1, fps));
+            for (long t = startMs; t < end && n < 120; t += step) {
+                Bitmap b = r.getFrameAtTime(t * 1000L, MediaMetadataRetriever.OPTION_CLOSEST);
+                if (b == null) continue;
+                int w = b.getWidth(), h = b.getHeight();
+                float k = Math.min(1f, (float) maxSide / Math.max(w, h));
+                if (k < 1f) {
+                    Bitmap s = Bitmap.createScaledBitmap(b, Math.max(2, Math.round(w * k)), Math.max(2, Math.round(h * k)), true);
+                    b.recycle();
+                    b = s;
+                }
+                FileOutputStream o = new FileOutputStream(new File(dir, String.format("f%03d.jpg", n)));
+                b.compress(Bitmap.CompressFormat.JPEG, 88, o);
+                o.close();
+                b.recycle();
+                n++;
+            }
+        } catch (Throwable t) {
+            return n;
+        } finally {
+            try { r.release(); } catch (Throwable ignored) {}
+        }
+        return n;
     }
 }

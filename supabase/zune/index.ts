@@ -96,6 +96,7 @@ function extractFiles(text: string): { rest: string; files: { path: string; data
 const WANTS_FILE = /(ملف|مشروع|zip|project|\.gd|\.json|\.csv|\.txt|\.py|\.js|\.html|سكربت|script|godot|غودوت|file)/i;
 const FILE_HELP = `\n\nلو المستخدم طلب ملف أو مشروع (Godot أو كود أو نص أو JSON أو CSV...) اكتب كل ملف بالصيغة دي بالظبط وهيوصله كملف جاهز (أكتر من ملف بيتضغط ZIP تلقائي):\n<<<FILE path/اسم.ext>>>\nمحتوى الملف كامل\n<<<END>>>\nمتحطش المحتوى في كتلة كود، واكتب برّاها جملة قصيرة بس. ملفات نصية بس. لمشروع Godot 4 اعمل project.godot و scenes/*.tscn و scripts/*.gd كاملة وصحيحة. وتقدر تبحث في الإنترنت: النتائج بتجيلك تحت "نتائج بحث" لما السؤال محتاج، وانت بتستخدمها ومتخترعش.`;
 
+const GIF_REQ = /^\s*(?:ابعت(?:لي)?|ارسل(?:لي)?|أرسل(?:لي)?|هات(?:لي)?|اعطني|عايز|عاوز|اريد|أريد|send(?: me)?|give me)\s+(?:لي\s+)?(?:ملصق|ستيكر|ستكر|sticker|gif|جيف)\s*(?:متحرك[ةه]?|animated)?\s*(.*)$/is;
 let TEMP = 0.8;
 let MAXT = 500;
 
@@ -318,6 +319,26 @@ Deno.serve(async (req) => {
       if (dl.error || !dl.data) { await say("👁️ معرفتش اقراها."); return json({ ok: true }); }
       const reply = await zuneRead(b64(new Uint8Array(await dl.data.arrayBuffer())), "");
       await say(reply ?? "👁️ معرفتش اقراها.");
+    } else if (msg.kind === "text" && GIF_REQ.test(String(msg.body))) {
+      // يرسل ملصقاً متحركاً فعلياً (لا رابطاً)
+      const q = String(msg.body).match(GIF_REQ)![1].trim();
+      const sk = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+      let done = false;
+      try {
+        const sr = await fetch(`${url}/functions/v1/sticker-search`, { method: "POST", headers: { Authorization: `Bearer ${sk}`, apikey: sk, "Content-Type": "application/json" }, body: JSON.stringify({ q }), signal: AbortSignal.timeout(15000) });
+        const items = ((await sr.json())?.items ?? []) as { gif: string }[];
+        const pick = items.slice(0, 5)[Math.floor(Math.random() * Math.min(5, items.length))];
+        if (pick) {
+          const gr = await fetch(pick.gif, { signal: AbortSignal.timeout(30000) });
+          const gb = new Uint8Array(await gr.arrayBuffer());
+          if (gr.ok && gb.length > 100 && gb.length <= 3 * 1024 * 1024) {
+            const gp = `${msg.conversation_id}/gif-${Date.now()}.gif`;
+            const gu = await admin.storage.from("chat-media").upload(gp, gb, { contentType: "image/gif" });
+            if (!gu.error) { await admin.from("messages").insert({ conversation_id: msg.conversation_id, sender_id: zune.id, body: "", kind: "sticker", media_path: gp }); done = true; }
+          }
+        }
+      } catch (e) { console.error("gif sticker failed", String(e)); }
+      if (!done) await say("👁️ ملقيتش ملصق مناسب دلوقتي، جرب كلمة تانية.");
     } else {
       const { data: hist } = await admin.from("messages").select("sender_id,body").eq("conversation_id", msg.conversation_id)
         .eq("kind", "text").lt("id", msg.id).order("id", { ascending: false }).limit(10);
