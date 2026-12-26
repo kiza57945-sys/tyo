@@ -222,8 +222,22 @@ func _top_menu() -> void:
 		{"text": "المجتمعات", "icon": "globe", "cb": func(): open_communities.emit()},
 		{"text": "الانضمام بكود دعوة", "icon": "link", "cb": _join_code},
 		{"text": "مراسلة قريبة بلا إنترنت 📡", "icon": "wifi-off", "cb": _open_nearby},
+		{"text": "التنزيلات", "icon": "folder", "cb": _downloads},
 		{"text": "ربط بوت", "icon": "bot", "cb": _link_bot},
 		{"text": "الإعدادات", "icon": "settings", "cb": func(): open_profile.emit()}])
+
+func _downloads() -> void:
+	var fs: Array = Api.list_downloads()
+	if fs.is_empty():
+		UI.toast("لا توجد ملفات منزّلة بعد")
+		return
+	var items: Array = []
+	for f in fs.slice(0, 30):
+		var fp: String = str(f.path)
+		items.append({"text": str(f.name), "icon": "file-text", "cb": func():
+			DisplayServer.clipboard_set(fp)
+			UI.toast("المسار (نُسخ): " + fp)})
+	UI.sheet("التنزيلات — ZenoChat", items)
 
 func _open_nearby() -> void:
 	var s := preload("res://scripts/nearby_screen.gd").new()

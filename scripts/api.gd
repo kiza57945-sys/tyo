@@ -1241,6 +1241,41 @@ func dev_resolve_ban(rid: int, approve: bool) -> bool:
 	return await rpc_ok("dev_resolve_ban_request", {"rid": rid, "approve": approve})
 
 ## تنزيل ملف من رابط (مثل رابط موقّع). يرجع بايتات فارغة عند الفشل
+## مجلد التنزيلات: ZenoChat داخل Downloads إن أمكن وإلا داخل التطبيق
+func downloads_dirs() -> Array:
+	var a: Array = []
+	var sd := OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS)
+	if sd != "":
+		a.append(sd.path_join("ZenoChat"))
+	a.append(ProjectSettings.globalize_path("user://ZenoChat"))
+	return a
+
+func save_download(fname: String, bytes: PackedByteArray) -> String:
+	fname = fname.replace("/", "_").replace("\\", "_").strip_edges()
+	if fname == "":
+		fname = "file"
+	for d in downloads_dirs():
+		DirAccess.make_dir_recursive_absolute(d)
+		var p: String = str(d).path_join(fname)
+		var n := 1
+		while FileAccess.file_exists(p):
+			p = str(d).path_join("%d_%s" % [n, fname])
+			n += 1
+		var f := FileAccess.open(p, FileAccess.WRITE)
+		if f != null:
+			f.store_buffer(bytes)
+			f.close()
+			return p
+	return ""
+
+func list_downloads() -> Array:
+	var out: Array = []
+	for d in downloads_dirs():
+		for fn in DirAccess.get_files_at(str(d)):
+			out.append({"name": fn, "path": str(d).path_join(fn), "time": FileAccess.get_modified_time(str(d).path_join(fn))})
+	out.sort_custom(func(a, b): return a.time > b.time)
+	return out
+
 func download(url: String) -> PackedByteArray:
 	var http := HTTPRequest.new()
 	http.timeout = 60.0

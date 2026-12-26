@@ -1406,13 +1406,19 @@ func _send_file(path: String) -> void:
 	else:
 		UI.toast(up.substr(1) if up.begins_with("!") else "تعذر إرسال الملف")
 
-func _open_file(path: String) -> void:
-	UI.toast("جارٍ تجهيز الملف…")
+func _open_file(path: String, fname := "") -> void:
+	var name := fname if fname != "" else path.get_file()
+	UI.toast("جارٍ التنزيل…")
 	var u: String = await Api.file_url(path)
 	if u == "":
-		UI.toast("تعذر فتح الملف")
+		UI.toast("تعذر التنزيل")
 		return
-	OS.shell_open(u)
+	var bytes: PackedByteArray = await Api.download(u)
+	if bytes.is_empty():
+		UI.toast("تعذر التنزيل")
+		return
+	var saved: String = Api.save_download(name, bytes)
+	UI.toast("تم التنزيل في مجلد ZenoChat" if saved != "" else "تعذر حفظ الملف")
 
 func _on_photo(jpg: PackedByteArray, _preview: Image) -> void:
 	if sending:
@@ -1700,14 +1706,17 @@ func _bubble_content(m: Dictionary, mine: bool, grouped: bool, prof, kind: Strin
 		for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
 			fb.add_theme_color_override(k, UI.INK if mine else UI.TEXT)
 		var mp := str(m.get("media_path", ""))
-		fb.pressed.connect(func(): _open_file(mp))
+		var fnm := fb.text
+		fb.pressed.connect(func(): _open_file(mp, fnm))
 		inner.add_child(fb)
 		body_text = ""
 	if body_text != "" and not (kind == "image" and body_text == ""):
 		var tcol: Color = UI.INK if mine else UI.TEXT
 		var want := UI.font.get_string_size(Markup.strip(body_text), HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x + 26.0
 		var maxw := 470.0 if kind == "text" else 440.0
-		if kind == "text" and Markup.has_markup(body_text):
+		if kind == "text" and body_text.contains("```"):
+			_add_with_code(inner, body_text, tcol, maxw)
+		elif kind == "text" and Markup.has_markup(body_text):
 			var rt := RichTextLabel.new()
 			rt.bbcode_enabled = true
 			rt.fit_content = true
@@ -1761,6 +1770,82 @@ func _bubble_content(m: Dictionary, mine: bool, grouped: bool, prof, kind: Strin
 	inner.add_child(rb)
 	rx_boxes[int(m.get("id", -1))] = rb
 	return bubble
+
+## نص يحتوي كتل كود: النص العادي + كتل بإطار وزر نسخ
+func _add_with_code(inner: Control, text: String, tcol: Color, maxw: float) -> void:
+	var rx := RegEx.create_from_string("```([^\\n`]*)\\n?([\\s\\S]*?)```")
+	var last := 0
+	for mm in rx.search_all(text):
+		_add_plain(inner, text.substr(last, mm.get_start() - last), tcol, maxw)
+		_add_code_block(inner, mm.get_string(1).strip_edges(), mm.get_string(2).strip_edges(), maxw)
+		last = mm.get_end()
+	_add_plain(inner, text.substr(last), tcol, maxw)
+
+func _add_plain(inner: Control, t: String, tcol: Color, maxw: float) -> void:
+	t = t.strip_edges()
+	if t == "":
+		return
+	var rt := RichTextLabel.new()
+	rt.bbcode_enabled = true
+	rt.fit_content = true
+	rt.scroll_active = false
+	rt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rt.mouse_filter = Control.MOUSE_FILTER_PASS
+	for k in ["normal_font_size", "bold_font_size", "italics_font_size", "bold_italics_font_size"]:
+		rt.add_theme_font_size_override(k, 26)
+	rt.add_theme_font_size_override("mono_font_size", 24)
+	rt.add_theme_color_override("default_color", tcol)
+	rt.add_theme_font_override("normal_font", UI.font)
+	rt.add_theme_font_override("bold_font", UI.font_black)
+	rt.add_theme_font_override("italics_font", UI.font_italic)
+	rt.add_theme_font_override("bold_italics_font", UI.font_italic)
+	rt.add_theme_font_override("mono_font", UI.font_mono)
+	rt.text = Markup.to_bbcode(t, false, tcol)
+	rt.meta_clicked.connect(func(meta):
+		if str(meta).begins_with("http"):
+			OS.shell_open(str(meta)))
+	rt.custom_minimum_size.x = maxw
+	inner.add_child(rt)
+
+func _add_code_block(inner: Control, lang: String, code: String, maxw: float) -> void:
+	var pc := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color("0d1117")
+	sb.border_color = Color(1, 1, 1, 0.18)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(14)
+	sb.content_margin_left = 14
+	sb.content_margin_right = 14
+	sb.content_margin_top = 8
+	sb.content_margin_bottom = 12
+	pc.add_theme_stylebox_override("panel", sb)
+	pc.custom_minimum_size.x = maxw
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	pc.add_child(v)
+	var hb := HBoxContainer.new()
+	var ll := UI.label(lang if lang != "" else "code", 20, Color("8b949e"))
+	ll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ll.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	hb.add_child(ll)
+	var cb := UI.button("نسخ", func(): pass, "ghost", "copy")
+	cb.pressed.connect(func():
+		DisplayServer.clipboard_set(code)
+		cb.text = "تم النسخ ✓"
+		UI.toast("تم نسخ الكود"))
+	hb.add_child(cb)
+	v.add_child(hb)
+	var cl := Label.new()
+	cl.text = code
+	cl.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	cl.text_direction = Control.TEXT_DIRECTION_LTR
+	cl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	cl.add_theme_font_override("font", UI.font_mono)
+	cl.add_theme_font_size_override("font_size", 22)
+	cl.add_theme_color_override("font_color", Color("e6edf3"))
+	cl.custom_minimum_size.x = maxw - 30
+	v.add_child(cl)
+	inner.add_child(pc)
 
 func _sticker_content(m: Dictionary, mine: bool, grouped: bool, prof) -> Control:
 	var v := VBoxContainer.new()
