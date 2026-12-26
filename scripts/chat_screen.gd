@@ -2013,8 +2013,8 @@ func _bubble_content(m: Dictionary, mine: bool, grouped: bool, prof, kind: Strin
 				var ms := str(meta)
 				if ms == "spoiler":
 					rt.text = Markup.to_bbcode(body_text, true, tcol)
-				elif ms.begins_with("http"):
-					OS.shell_open(ms))
+				else:
+					Markup.open_link(get_tree(), ms))
 			rt.custom_minimum_size.x = clampf(want, 40.0, maxw)
 			inner.add_child(rt)
 		else:
@@ -2093,8 +2093,7 @@ func _add_plain(inner: Control, t: String, tcol: Color, maxw: float) -> void:
 	rt.add_theme_font_override("mono_font", UI.font_mono)
 	rt.text = Markup.to_bbcode(t, false, tcol)
 	rt.meta_clicked.connect(func(meta):
-		if str(meta).begins_with("http"):
-			OS.shell_open(str(meta)))
+		Markup.open_link(get_tree(), str(meta)))
 	rt.custom_minimum_size.x = maxw
 	inner.add_child(rt)
 

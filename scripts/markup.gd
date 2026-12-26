@@ -27,6 +27,21 @@ static func _esc(s: String) -> String:
 	return "\\" + s if s in ["*", "~", "|"] else s
 
 ## spoilers_shown: هل المخفي ظاهر. col: لون الخلفية للنص المخفي
+## يضيف https:// للروابط المكتوبة بلا scheme
+static func normalize_url(u: String) -> String:
+	if u.begins_with("http://") or u.begins_with("https://") or u.begins_with("zenochat://"):
+		return u
+	return "https://" + u
+
+## يفتح الرابط: دعوات ZenoChat داخل التطبيق، وغيرها في المتصفح
+static func open_link(tree: SceneTree, meta: String) -> void:
+	if not (meta.begins_with("http") or meta.begins_with("zenochat://")):
+		return
+	if tree != null and (meta.begins_with("zenochat://join/") or meta.contains("github.io/join") or meta.contains("github.io/ZenoChat")):
+		tree.call_group("main_node", "handle_invite_url", meta)
+		return
+	OS.shell_open(meta)
+
 static func to_bbcode(text: String, spoilers_shown := false, hide_col := Color.WHITE) -> String:
 	var t := text.replace("[", "\u0003").replace("]", "\u0004")
 	var stash: Array = []
@@ -53,8 +68,8 @@ static func to_bbcode(text: String, spoilers_shown := false, hide_col := Color.W
 		i += 1
 	res += t.substr(last)
 	t = res
-	# روابط
-	var ru := _rx("(https?://[^\\s\u0003]+)")
+	# روابط (مع scheme، أو www.، أو نطاق مثل site.com/path، أو zenochat://)
+	var ru := _rx("((?:https?://|zenochat://|www\\.)[^\\s\u0003]+|(?<![@\\w./-])[a-zA-Z0-9][a-zA-Z0-9-]{0,40}\\.(?:com|net|org|io|me|app|dev|co|tv|gg|ly|xyz|info|ai|sa|eg|ae|iq|ma|dz|tn|ly|sy|jo|lb|kw|qa|om|ye|ps|sd|tk|cc|link|site|online|store|live|be|to|fm)(?:/[^\\s\u0003]*)?(?![\\w@-]))")
 	res = ""
 	last = 0
 	for m in ru.search_all(t):
@@ -63,7 +78,7 @@ static func to_bbcode(text: String, spoilers_shown := false, hide_col := Color.W
 		while u != "" and u[u.length() - 1] in [".", ",", "!", "?", ")", "،"]:
 			tail = u[u.length() - 1] + tail
 			u = u.substr(0, u.length() - 1)
-		stash.append("[url=%s][u]%s[/u][/url]" % [u, u])
+		stash.append("[url=%s][u]%s[/u][/url]" % [normalize_url(u), u])
 		res += t.substr(last, m.get_start() - last) + "\u0001%d\u0002" % i + tail
 		last = m.get_end()
 		i += 1

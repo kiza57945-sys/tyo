@@ -19,6 +19,7 @@ var splash: Control
 var home_tab := 0  # تبويب الرئيسية الأخير، لنعود إليه
 
 func _ready() -> void:
+	add_to_group("main_node")
 	theme = UI.theme
 	add_child(CallManager.new())
 	notifier = Notifier.new()
@@ -201,8 +202,14 @@ func _read_intent_url() -> String:
 func _check_deep_link() -> void:
 	if booting or Api.me.is_empty():
 		return
-	var url := _read_intent_url()
-	if not (url.begins_with("zenochat://join/") or url.contains("github.io/join") or url.contains("github.io/ZenoChat")):
+	handle_invite_url(_read_intent_url())
+
+static func is_invite_url(url: String) -> bool:
+	return url.begins_with("zenochat://join/") or url.contains("github.io/join") or url.contains("github.io/ZenoChat")
+
+## يفتح رابط دعوة داخل التطبيق (من الإشعار أو من الضغط على رابط في محادثة)
+func handle_invite_url(url: String) -> void:
+	if not is_invite_url(url):
 		return
 	var code: String = Api.invite_code_from(url)
 	var pv: Dictionary = {}
