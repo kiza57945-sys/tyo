@@ -1567,3 +1567,41 @@ func answer_question(mid: int, txt: String) -> bool:
 func question_answers(mid: int) -> Array:
 	var d = await rpc_data("question_answers_list", {"mid": mid})
 	return d if typeof(d) == TYPE_ARRAY else []
+
+
+# ---------------------------------------------------------------- المنشورات (خلاصة اجتماعية)
+func feed_posts(before: int) -> Array:
+	var body := {"lim": 20}
+	if before > 0:
+		body["before"] = before
+	var d = await rpc_data("feed_posts", body)
+	return d if typeof(d) == TYPE_ARRAY else []
+
+func create_post(txt: String, media: String) -> int:
+	var d = await rpc_data("create_post", {"txt": txt, "media": media if media != "" else null})
+	return int(d) if d != null else 0
+
+func toggle_like(pid: int) -> bool:
+	return await rpc_ok("toggle_like", {"pid": pid})
+
+func add_comment(pid: int, txt: String) -> int:
+	var d = await rpc_data("add_comment", {"pid": pid, "txt": txt})
+	return int(d) if d != null else 0
+
+func post_comments(pid: int) -> Array:
+	var d = await rpc_data("list_comments", {"pid": pid})
+	return d if typeof(d) == TYPE_ARRAY else []
+
+func delete_post(pid: int) -> bool:
+	return await rpc_ok("delete_post", {"pid": pid})
+
+## يرفع صورة منشور إلى avatars/<uid>/ ويرجع الرابط العام ("" عند الفشل)
+func upload_post_image(jpg: PackedByteArray) -> String:
+	var uid: String = me.get("id", "")
+	var name := "post-%d.jpg" % int(Time.get_unix_time_from_system())
+	var res: Dictionary = await _upload("/storage/v1/object/avatars/%s/%s" % [uid, name], jpg, false)
+	if res.code == 401 and refresh_token != "" and await refresh():
+		res = await _upload("/storage/v1/object/avatars/%s/%s" % [uid, name], jpg, false)
+	if not res.ok:
+		return ""
+	return "%s/storage/v1/object/public/avatars/%s/%s" % [URL, uid, name]

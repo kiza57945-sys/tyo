@@ -2,6 +2,7 @@ extends Control
 ## الرئيسية: المحادثات، القنوات، Zeno AI، مع شريط تنقل سفلي (الإعدادات تفتح ملفي)
 const KScroll := preload("res://scripts/kscroll.gd")
 const StatusScreen := preload("res://scripts/status_screen.gd")
+const FeedScreen := preload("res://scripts/feed_screen.gd")
 const Pins := preload("res://scripts/pins.gd")
 
 signal open_chat(conv)
@@ -208,6 +209,12 @@ func _toggle_search() -> void:
 		search_edit.text = ""
 		_on_search("")
 
+func _open_feed() -> void:
+	var s := FeedScreen.new()
+	s.set_anchors_preset(Control.PRESET_FULL_RECT)
+	s.closed.connect(func(): s.queue_free())
+	add_child(s)
+
 func _open_status() -> void:
 	var s := StatusScreen.new()
 	s.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -219,6 +226,7 @@ func _top_menu() -> void:
 		{"text": "محادثة جديدة", "icon": "message-circle", "cb": func(): open_people.emit("direct")},
 		{"text": "مجموعة جديدة", "icon": "users", "cb": func(): open_people.emit("group")},
 		{"text": "قناة جديدة", "icon": "megaphone", "cb": func(): open_new_channel.emit()},
+		{"text": "المنشورات", "icon": "image", "cb": _open_feed},
 		{"text": "المجتمعات", "icon": "globe", "cb": func(): open_communities.emit()},
 		{"text": "الانضمام بكود دعوة", "icon": "link", "cb": _join_code},
 		{"text": "مراسلة قريبة بلا إنترنت 📡", "icon": "wifi-off", "cb": _open_nearby},
