@@ -163,7 +163,16 @@ func set_font_choice(name: String) -> void:
 	_build_fonts(name)
 	_build_theme()
 
+var touching := false  ## الإصبع على الشاشة الآن (لتأجيل الأعمال الثقيلة)
+
+func _input(e: InputEvent) -> void:
+	if e is InputEventScreenTouch:
+		touching = e.pressed
+	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+		touching = e.pressed
+
 func _ready() -> void:
+	Sfx.prewarm.call_deferred()
 	_build_fonts(str(pref("font", "wa")))
 	_apply_colors(str(pref("theme", "ocean")))
 	_build_theme()

@@ -966,6 +966,11 @@ func _poll() -> void:
 	if not outbox.is_empty():
 		await _flush_outbox()
 	var fresh: Array = await Api.fetch_messages(str(conv.id), last_id)
+	# لا نبني الواجهة والإصبع على الشاشة: ننتظر رفعه (حتى نصف ثانية) كي لا يتأخر ردّ الزر
+	var waited := 0
+	while UI.touching and waited < 30 and is_inside_tree():
+		waited += 1
+		await get_tree().process_frame
 	polling = false
 	rx_tick += 1
 	if rx_tick % 4 == 0:

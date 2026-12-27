@@ -7,19 +7,27 @@ static func press(b: Control) -> void:
 	b.button_down.connect(func():
 		if not is_instance_valid(b) or not b.is_inside_tree():
 			return
+		# جهاز بطيء (أقل من 40 إطاراً): بلا تموّج، وحركة أبسط حتى يستجيب الزر فوراً
+		var fast := Engine.get_frames_per_second() >= 40
 		b.pivot_offset = b.size / 2.0
 		var tw: Tween = b.create_tween()
-		tw.tween_property(b, "scale", Vector2(0.95, 0.95), 0.09).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-		_ripple(b)
-		Sfx.tap()
-		if bool(UI.pref("haptic", true)):
-			Input.vibrate_handheld(9))
+		tw.tween_property(b, "scale", Vector2(0.95, 0.95), 0.06 if fast else 0.03)
+		if fast:
+			_ripple(b)
+		# الصوت والاهتزاز بعد رسم الإطار الحالي كي لا يتأخر ردّ فعل الزر
+		_feedback.call_deferred())
 	b.button_up.connect(func():
 		if not is_instance_valid(b) or not b.is_inside_tree():
 			return
+		var fast := Engine.get_frames_per_second() >= 40
 		var tw: Tween = b.create_tween().set_parallel(true)
-		tw.tween_property(b, "scale", Vector2.ONE, 0.34).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+		tw.tween_property(b, "scale", Vector2.ONE, 0.34 if fast else 0.12).set_trans(Tween.TRANS_ELASTIC if fast else Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 		tw.tween_property(b, "modulate", Color.WHITE, 0.2))
+
+static func _feedback() -> void:
+	Sfx.tap()
+	if bool(UI.pref("haptic", true)):
+		Input.vibrate_handheld(9)
 
 ## تموّج ناعم يتّسع من نقطة اللمس (يشبه قطرة على سطح ماء) داخل حدود الزر
 static func _ripple(b: Control) -> void:

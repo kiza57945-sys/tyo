@@ -96,6 +96,11 @@ static func play(name: String) -> void:
 	p.stream = _stream(name)
 	p.play()
 
+## يجهّز الأصوات مسبقاً كي لا تتأخر أول ضغطة
+static func prewarm() -> void:
+	for n in ["tap", "send", "recv", "ok", "err"]:
+		_stream(n)
+
 static func tap() -> void: play("tap")
 static func send() -> void: play("send")
 static func recv() -> void: play("recv")
