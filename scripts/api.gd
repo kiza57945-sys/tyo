@@ -26,7 +26,7 @@ func slow() -> bool:
 
 ## معامل إبطاء الاستطلاع عند ضعف الشبكة (يوفّر البيانات والبطارية)
 func poll_factor() -> float:
-	return 2.0 if slow() else 1.0
+	return 1.5 if slow() else 1.0
 
 func _note_net(ms: float, ok: bool) -> void:
 	if ok:
@@ -105,14 +105,48 @@ func _raw(method: int, path: String, body = null, extra := [], with_token := tru
 	return {"ok": res[0] == HTTPRequest.RESULT_SUCCESS and code >= 200 and code < 300, "code": code, "data": data}
 
 ## طلب بتجديد الجلسة تلقائياً إذا انتهت صلاحيتها
+var _inflight := {}      # مفتاح الطلب -> true أثناء التنفيذ
+var _inflight_res := {}  # مفتاح الطلب -> آخر نتيجة
+
+const SWR_RPC := ["status_feed", "my_communities", "discover_channels", "channel_insights", "my_conversations"]
+
 func call_api(method: int, path: String, body = null, extra := []) -> Dictionary:
+	# دمج الطلبات المتطابقة الجارية: انتظر نتيجة الطلب الأول بدل تكرار الإرسال
+	var ck := ""
+	if method == HTTPClient.METHOD_GET and extra.is_empty():
+		ck = path
+		if _inflight.has(ck):
+			while _inflight.has(ck):
+				await get_tree().process_frame
+			if _inflight_res.has(ck):
+				return _inflight_res[ck]
+		_inflight[ck] = true
+	# نتيجة فورية من الكاش مع تحديث بالخلفية (عند ضعف الشبكة فقط) للقوائم الثقيلة
+	if slow() and method == HTTPClient.METHOD_POST and path.begins_with("/rest/v1/rpc/") and path.substr(13) in SWR_RPC:
+		var sk := _rc_key(method, path, body)
+		var cached = _rc_get(sk) if sk != "" else null
+		if cached != null:
+			_refresh_bg(method, path, body, extra, sk)
+			return {"ok": true, "code": 200, "data": cached, "stale": true}
+	var res := await _call_api_inner(method, path, body, extra)
+	if ck != "":
+		_inflight_res[ck] = res
+		_inflight.erase(ck)
+	return res
+
+func _refresh_bg(method: int, path: String, body, extra, key: String) -> void:
+	var r: Dictionary = await _raw(method, path, body, extra)
+	if r.ok:
+		_rc_put(key, r.data)
+
+func _call_api_inner(method: int, path: String, body = null, extra := []) -> Dictionary:
 	var r: Dictionary = await _raw(method, path, body, extra)
 	# إعادة محاولة تلقائية لطلبات القراءة عند ضعف الشبكة (دون تكرار الطلبات التي تغيّر بيانات)
 	if method == HTTPClient.METHOD_GET:
 		var tries := 0
 		while (r.code == 0 or r.code >= 500) and tries < 2:
 			tries += 1
-			await get_tree().create_timer(1.2 * tries).timeout
+			await get_tree().create_timer(0.5 * tries).timeout
 			r = await _raw(method, path, body, extra)
 	if r.code == 401 and refresh_token != "":
 		if await refresh():
@@ -1036,6 +1070,7 @@ func _upload(path: String, bytes: PackedByteArray, upsert := true, ctype := "ima
 
 # ---------------------------------------------------------------- الصور
 
+var _img_active := 0
 var _images := {}   # url -> Texture2D أو null أثناء التحميل
 var _waiting := {}  # url -> عدد المنتظرين
 
@@ -1058,6 +1093,11 @@ func fetch_image(url: String, authed := false) -> Texture2D:
 			_images[url] = ctex
 			_waiting.erase(url)
 			return ctex
+	# حدّ للتحميلات المتزامنة: على الشبكة الضعيفة 3 فقط لتكتمل الصور الأولى أسرع
+	var cap := 3 if slow() else 6
+	while _img_active >= cap:
+		await get_tree().process_frame
+	_img_active += 1
 	var http := HTTPRequest.new()
 	http.timeout = 60.0 if slow() else 20.0
 	add_child(http)
@@ -1082,6 +1122,7 @@ func fetch_image(url: String, authed := false) -> Texture2D:
 						cw.store_buffer(body)
 						cw.close()
 	http.queue_free()
+	_img_active -= 1
 	_images[url] = tex
 	_waiting.erase(url)
 	return tex
