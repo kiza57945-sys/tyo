@@ -108,6 +108,9 @@ func _load_cache() -> void:
 		return
 	var d = JSON.parse_string(f.get_as_text())
 	if typeof(d) == TYPE_ARRAY and not d.is_empty():
+		# نعرض آخر 30 رسالة فقط عند الفتح (الأقدم تُحمَّل بالسحب لأعلى) كي تفتح المحادثة فوراً
+		if d.size() > 30:
+			d = d.slice(d.size() - 30)
 		show_messages(d, false)
 		if is_instance_valid(loader):
 			loader.queue_free()

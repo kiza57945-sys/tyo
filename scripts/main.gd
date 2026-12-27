@@ -308,11 +308,26 @@ func _swipe_commit(w: float) -> void:
 	else:
 		go_home()
 
-func show_screen(node: Control) -> void:
+## الشاشة الرئيسية تبقى حيّة (مخفية) أثناء فتح محادثة، فيعود الرجوع إليها فورياً بلا إعادة بناء
+var _home_kept: Control = null
+
+func _free_kept_home() -> void:
+	if _home_kept != null and is_instance_valid(_home_kept):
+		_home_kept.queue_free()
+	_home_kept = null
+
+func show_screen(node: Control, keep_home := false) -> void:
 	if notifier != null:
 		notifier.open_conv_id = ""
+	if not keep_home:
+		_free_kept_home()
 	if screen:
-		screen.queue_free()
+		if keep_home and screen.get_script() == HomeScreen and _home_kept == null:
+			_home_kept = screen
+			screen.visible = false
+			screen.process_mode = Node.PROCESS_MODE_DISABLED
+		else:
+			screen.queue_free()
 	screen = node
 	node.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(node)
@@ -338,6 +353,17 @@ func go_home(tab := -1) -> void:
 		show_screen(rs)
 		return
 	BgNotify.sync()
+	if tab < 0 and _home_kept != null and is_instance_valid(_home_kept):
+		if screen:
+			screen.queue_free()
+		screen = _home_kept
+		_home_kept = null
+		screen.visible = true
+		screen.process_mode = Node.PROCESS_MODE_INHERIT
+		if notifier != null:
+			notifier.open_conv_id = ""
+		screen.refresh()
+		return
 	if tab >= 0:
 		home_tab = tab
 	var s := HomeScreen.new()
@@ -355,7 +381,7 @@ func go_chat(conv: Dictionary) -> void:
 	s.conv = conv
 	s.closed.connect(go_home)
 	s.open_info.connect(go_info)
-	show_screen(s)
+	show_screen(s, true)
 	notifier.open_conv_id = str(conv.get("id", ""))
 
 func go_info(conv: Dictionary) -> void:
@@ -364,7 +390,7 @@ func go_info(conv: Dictionary) -> void:
 	s.closed.connect(func(): go_chat(conv))
 	s.left.connect(go_home)
 	s.open_people.connect(func(): go_people_add(conv))
-	show_screen(s)
+	show_screen(s, true)
 
 ## mode: "direct" | "group"
 func go_people(mode := "direct") -> void:
