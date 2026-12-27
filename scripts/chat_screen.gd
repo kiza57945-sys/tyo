@@ -410,8 +410,9 @@ func _build_stickers() -> Control:
 	v.add_child(tabs)
 	var t_mine := UI.button("ملصقاتي", func(): _st_tab(false), "gold")
 	var t_net := UI.button("متحركة 🌐", func(): _st_tab(true), "soft")
-	var t_ai := UI.button("✨ ذكاء اصطناعي", _st_ai, "soft")
-	for tb in [t_mine, t_net, t_ai]:
+	var t_ai := UI.button("✨ AI", _st_ai, "soft")
+	var t_em := UI.button("😀 إيموجي", _st_emoji, "soft")
+	for tb in [t_mine, t_net, t_em, t_ai]:
 		tb.custom_minimum_size.y = 64
 		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tb.add_theme_font_size_override("font_size", 21)
@@ -425,6 +426,9 @@ func _build_stickers() -> Control:
 	st_online = _build_online_stickers()
 	st_online.visible = false
 	v.add_child(st_online)
+	st_emoji = _build_emoji_picker()
+	st_emoji.visible = false
+	v.add_child(st_emoji)
 	var g := GridContainer.new()
 	g.columns = 4
 	g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -463,7 +467,45 @@ var st_save_only := false
 var saved_nodes: Array = []
 var shimmer_node: Control
 
+var st_emoji: Control
+
+func _build_emoji_picker() -> Control:
+	var sc := KScroll.new()
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var g := GridContainer.new()
+	g.columns = 6
+	g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	g.add_theme_constant_override("h_separation", 8)
+	g.add_theme_constant_override("v_separation", 8)
+	sc.add_child(g)
+	for n in Emojis.NAMES:
+		var name: String = n
+		var b := TextureButton.new()
+		b.texture_normal = load(Emojis.tex_path(name))
+		b.ignore_texture_size = true
+		b.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
+		b.custom_minimum_size = Vector2(96, 96)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.pressed.connect(func():
+			Fx.bounce(b)
+			var c := input.caret_column
+			input.text = input.text.insert(c, ":%s:" % name)
+			input.caret_column = c + name.length() + 2)
+		g.add_child(b)
+	return sc
+
+func _st_emoji() -> void:
+	st_mine_scroll.visible = false
+	st_online.visible = false
+	st_emoji.visible = true
+	for i in 2:
+		var b: Button = st_tab_btns[i]
+		b.add_theme_stylebox_override("normal", UI.box(UI.PANEL, 18, UI.LINE, 1))
+		b.add_theme_color_override("font_color", UI.TEXT)
+
 func _st_tab(online: bool) -> void:
+	st_emoji.visible = false
 	st_mine_scroll.visible = not online
 	st_online.visible = online
 	for i in 2:

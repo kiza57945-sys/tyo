@@ -7,6 +7,8 @@ const END := "(?=$|[\\s.,!?؟،:;)\\]])"
 const START := "(^|[\\s(])"
 
 static func has_markup(t: String) -> bool:
+	if Emojis.has_code(t):
+		return true
 	for k in ["*", "_", "~", "`", "||", "http://", "https://"]:
 		if t.contains(k):
 			return true
@@ -115,7 +117,7 @@ static func to_bbcode(text: String, spoilers_shown := false, hide_col := Color.W
 	t = "\n".join(lines)
 	for n in range(stash.size() - 1, -1, -1):
 		t = t.replace("\u0001%d\u0002" % n, str(stash[n]))
-	return t.replace("\u0003", "[lb]").replace("\u0004", "[rb]")
+	return Emojis.replace_codes(t.replace("\u0003", "[lb]").replace("\u0004", "[rb]"))
 
 ## نص عادي بلا علامات (لقياس العرض والمعاينات)
 static func strip(text: String) -> String:
