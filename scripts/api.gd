@@ -1605,3 +1605,11 @@ func upload_post_image(jpg: PackedByteArray) -> String:
 	if not res.ok:
 		return ""
 	return "%s/storage/v1/object/public/avatars/%s/%s" % [URL, uid, name]
+
+
+## مساعد الذكاء الاصطناعي داخل المحادثات: summarize / replies / rewrite
+func ai_assist(body: Dictionary) -> Dictionary:
+	var r: Dictionary = await call_api(HTTPClient.METHOD_POST, "/functions/v1/ai-assist", body)
+	if r.ok and typeof(r.data) == TYPE_DICTIONARY:
+		return r.data
+	return {"ok": false}

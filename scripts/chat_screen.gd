@@ -357,6 +357,9 @@ func _footer() -> Control:
 		{"text": "توليد صورة بالذكاء الاصطناعي ✨", "icon": "sparkles", "cb": _imagine_dialog},
 		{"text": "كبسولة زمنية ⏳ (رسالة تُفتح في المستقبل)", "icon": "lock", "cb": _capsule_dialog},
 		{"text": "استطلاع رأي", "icon": "check-check", "cb": _poll_dialog},
+		{"text": "✨ لخّص المحادثة", "icon": "sparkles", "cb": _ai_summarize},
+		{"text": "💡 ردود مقترحة", "icon": "sparkles", "cb": _ai_replies},
+		{"text": "✍️ حسّن صياغة نصي", "icon": "sparkles", "cb": _ai_rewrite_menu},
 		{"text": "سؤال مفتوح ❓ (الجميع يجيبون بنص)", "icon": "message-circle", "cb": func(): _text_dialog("سؤال مفتوح", "اكتب سؤالك للمشتركين", 300, _post_question)}])))
 	input = UI.field("اكتب رسالة")
 	input.custom_minimum_size.y = 76
@@ -1259,6 +1262,65 @@ func _show_answers(mid: int) -> void:
 		var nm := "أنت" if bool(r.get("is_me", false)) else str(r.get("display_name", "مستخدم"))
 		items.append({"text": "%s: %s" % [nm, str(r.get("body", ""))], "icon": "message-circle", "cb": func(): pass})
 	UI.sheet("الإجابات (%d)" % rows.size(), items)
+
+func _ai_busy_msg(r: Dictionary) -> String:
+	match str(r.get("error", "")):
+		"limit": return "وصلت للحد المسموح هذه الساعة ⏳"
+		"busy": return "الذكاء الاصطناعي مزدحم، جرّب بعد قليل 🙏"
+	return "تعذّر التنفيذ الآن، تحقق من الاتصال"
+
+func _ai_summarize() -> void:
+	UI.toast("✨ جارٍ التلخيص…")
+	var r: Dictionary = await Api.ai_assist({"action": "summarize", "conv": str(conv.id)})
+	if not bool(r.get("ok", false)):
+		UI.toast(_ai_busy_msg(r))
+		return
+	var txt := str(r.get("text", ""))
+	UI.sheet("ملخص المحادثة", [
+		{"text": txt, "icon": "sparkles", "cb": func(): pass},
+		{"text": "نسخ الملخص", "icon": "copy", "cb": func(): DisplayServer.clipboard_set(txt)}])
+
+func _ai_replies() -> void:
+	UI.toast("💡 جارٍ اقتراح الردود…")
+	var r: Dictionary = await Api.ai_assist({"action": "replies", "conv": str(conv.id)})
+	var reps: Array = r.get("replies", []) if bool(r.get("ok", false)) else []
+	if reps.is_empty():
+		UI.toast(_ai_busy_msg(r))
+		return
+	for c in bot_chips.get_children():
+		c.queue_free()
+	for t in reps:
+		var rt: String = str(t)
+		var b := UI.button(rt, func():
+			input.text = rt
+			input.caret_column = rt.length()
+			bot_chips_scroll.visible = false
+			input.grab_focus(), "soft")
+		b.custom_minimum_size.y = 58
+		b.add_theme_font_size_override("font_size", 21)
+		bot_chips.add_child(b)
+	bot_chips_scroll.visible = true
+	Fx.stagger(bot_chips, 0.05, 6)
+
+func _ai_rewrite_menu() -> void:
+	var src := input.text.strip_edges()
+	if src == "":
+		UI.toast("اكتب نصاً في خانة الرسالة أولاً")
+		return
+	var mk := func(label: String, style: String) -> Dictionary:
+		return {"text": label, "icon": "sparkles", "cb": func(): _ai_rewrite(src, style)}
+	UI.sheet("حسّن صياغة نصك", [mk.call("أوضح وأصح لغوياً", "clear"), mk.call("رسمي", "formal"),
+		mk.call("ودود", "friendly"), mk.call("أقصر", "short"), mk.call("ترجمة للإنجليزية", "en")])
+
+func _ai_rewrite(src: String, style: String) -> void:
+	UI.toast("✍️ جارٍ التحسين…")
+	var r: Dictionary = await Api.ai_assist({"action": "rewrite", "text": src, "style": style})
+	if bool(r.get("ok", false)) and str(r.get("text", "")) != "":
+		input.text = str(r.text)
+		input.caret_column = input.text.length()
+		input.grab_focus()
+	else:
+		UI.toast(_ai_busy_msg(r))
 
 func _react_picker(mid: int) -> void:
 	var layer := Control.new()
