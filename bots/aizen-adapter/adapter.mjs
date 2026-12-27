@@ -377,5 +377,10 @@ if (isMain) {
   log(`تم تحميل ${r.loaded} أمراً، وتخطّي ${r.skipped}`);
   if (process.env.AIZEN_VERBOSE) for (const [f, why] of ad.skipped) log(" تخطّي", f, "—", why);
   ad.attach();
+  await bot.login();
+  const want = [["اوامر", "القائمة الرئيسية"], ["الملصقات", "أوامر الملصقات"], ["الالعاب", "الألعاب"], ["البنك", "البنك والاقتصاد"], ["ملصق", "حوّل صورة لملصق"], ["اذكار", "أذكار"]];
+  const have = new Set(ad.plugins.flatMap(({ h }) => [].concat(h.command ?? [])).map((c) => String(c instanceof RegExp ? "" : c).toLowerCase()));
+  const cmds = want.filter(([c]) => have.size === 0 || have.has(c) || c === "اوامر").map(([command, description]) => ({ command, description }));
+  try { await bot.setCommands(cmds); } catch (e) { log("setCommands:", e.message); }
   await bot.start();
 }

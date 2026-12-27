@@ -1494,3 +1494,22 @@ func http_bytes(u: String, timeout := 40.0) -> PackedByteArray:
 	if int(res[0]) == HTTPRequest.RESULT_SUCCESS and int(res[1]) == 200:
 		return res[3]
 	return PackedByteArray()
+
+
+var _bot_info_cache := {}
+
+## وصف البوت وقائمة أوامره: {bio, commands:[{command, description}]}
+func bot_info(username: String) -> Dictionary:
+	if _bot_info_cache.has(username):
+		return _bot_info_cache[username]
+	var r: Dictionary = await call_api(HTTPClient.METHOD_GET, "/rest/v1/profiles?username=eq.%s&select=bio,bot_commands" % username.uri_encode())
+	var out := {"bio": "", "commands": []}
+	if r.ok and typeof(r.data) == TYPE_ARRAY and not r.data.is_empty():
+		var row: Dictionary = r.data[0]
+		out.bio = str(row.get("bio", "") if row.get("bio") != null else "")
+		if typeof(row.get("bot_commands")) == TYPE_ARRAY:
+			for c in row.bot_commands:
+				if typeof(c) == TYPE_DICTIONARY and str(c.get("command", "")) != "":
+					out.commands.append({"command": str(c.command).trim_prefix("/"), "description": str(c.get("description", ""))})
+	_bot_info_cache[username] = out
+	return out

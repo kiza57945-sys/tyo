@@ -15,6 +15,8 @@ var conv := {}
 var scroll: ScrollContainer
 var msgs: VBoxContainer
 var input: LineEdit
+var bot_chips_scroll: ScrollContainer
+var bot_chips: HBoxContainer
 var send_btn: Button
 var timer: Timer
 var photo: Node
@@ -193,6 +195,40 @@ func _subtitle() -> String:
 		return "بوت"
 	return "@" + str(conv.get("username", ""))
 
+func _is_chatty_bot() -> bool:
+	return bool(conv.get("is_bot", false)) and str(conv.get("kind", "direct")) == "direct" and str(conv.get("username", "")) not in ["botfather", "zune_ai", Api.ZENO_USERNAME]
+
+## أزرار الأوامر السريعة أسفل المحادثة (مثل واتساب للأعمال): ضغطة = إرسال الأمر
+func _load_bot_chips() -> void:
+	var info: Dictionary = await Api.bot_info(str(conv.get("username", "")))
+	if not is_inside_tree():
+		return
+	var cmds: Array = info.commands
+	if cmds.is_empty():
+		return
+	for c in bot_chips.get_children():
+		c.queue_free()
+	for i in mini(cmds.size(), 12):
+		var cmd: String = cmds[i].command
+		var b := UI.button("/" + cmd, func():
+			input.text = "/" + cmd
+			_send(), "soft")
+		b.custom_minimum_size.y = 58
+		b.add_theme_font_size_override("font_size", 21)
+		bot_chips.add_child(b)
+	var more := UI.button("☰ كل الأوامر", func():
+		var opts: Array = []
+		for c in cmds:
+			var cc: Dictionary = c
+			opts.append({"text": "/%s — %s" % [cc.command, cc.description], "icon": "terminal", "cb": func():
+				input.text = "/" + str(cc.command)
+				_send()})
+		UI.sheet("أوامر البوت", opts), "gold")
+	more.custom_minimum_size.y = 58
+	more.add_theme_font_size_override("font_size", 21)
+	bot_chips.add_child(more)
+	bot_chips_scroll.visible = true
+
 func _header() -> Control:
 	var head_bg := UI.header_bar()
 	var head := HBoxContainer.new()
@@ -276,9 +312,20 @@ func _footer() -> Control:
 	ch.add_child(ctx_label)
 	ch.add_child(UI.icon_button("x", _clear_ctx))
 	wrap.add_child(cb)
+	bot_chips_scroll = ScrollContainer.new()
+	bot_chips_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	bot_chips_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	bot_chips_scroll.custom_minimum_size.y = 70
+	bot_chips_scroll.visible = false
+	bot_chips = HBoxContainer.new()
+	bot_chips.add_theme_constant_override("separation", 8)
+	bot_chips_scroll.add_child(bot_chips)
+	wrap.add_child(bot_chips_scroll)
 	var foot := HBoxContainer.new()
 	foot.add_theme_constant_override("separation", 8)
 	wrap.add_child(foot)
+	if _is_chatty_bot():
+		_load_bot_chips.call_deferred()
 	foot.add_child(_round_btn("paperclip", func(): UI.sheet("إرفاق", [
 		{"text": "كاميرا", "icon": "camera", "cb": _open_camera},
 		{"text": "صورة", "icon": "image", "cb": func(): photo.pick()},
