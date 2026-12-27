@@ -203,6 +203,9 @@ func _load_bot_chips() -> void:
 	var info: Dictionary = await Api.bot_info(str(conv.get("username", "")))
 	if not is_inside_tree():
 		return
+	var bio := str(info.bio).strip_edges()
+	if bio != "" and is_instance_valid(sub_label) and typing_names.is_empty():
+		sub_label.text = "بوت · " + (bio.substr(0, 34) + "…" if bio.length() > 34 else bio)
 	var cmds: Array = info.commands
 	if cmds.is_empty():
 		return
@@ -228,6 +231,25 @@ func _load_bot_chips() -> void:
 	more.add_theme_font_size_override("font_size", 21)
 	bot_chips.add_child(more)
 	bot_chips_scroll.visible = true
+	Fx.stagger(bot_chips, 0.04, 12)
+
+## اقتراحات سريعة لمحادثة الذكاء الاصطناعي: تعبّئ الخانة وتنتظر إكمالك
+func _load_ai_chips() -> void:
+	var presets := [
+		["🔎 ابحث", "ابحث عن "], ["🎨 ارسم", "ارسم "], ["✨ ملصق", "/sticker "],
+		["🎞️ ملصق متحرك", "ابعتلي ملصق متحرك "], ["📁 اصنع ملف", "اصنع لي ملف "],
+		["📝 لخّص", "لخّص لي: "], ["💻 اشرح كود", "اشرح هذا الكود: "], ["🌍 ترجم", "ترجم للإنجليزية: "]]
+	for p in presets:
+		var pre: String = p[1]
+		var b := UI.button(p[0], func():
+			input.text = pre
+			input.caret_column = pre.length()
+			input.grab_focus(), "soft")
+		b.custom_minimum_size.y = 58
+		b.add_theme_font_size_override("font_size", 21)
+		bot_chips.add_child(b)
+	bot_chips_scroll.visible = true
+	Fx.stagger(bot_chips, 0.04, 12)
 
 func _header() -> Control:
 	var head_bg := UI.header_bar()
@@ -326,6 +348,8 @@ func _footer() -> Control:
 	wrap.add_child(foot)
 	if _is_chatty_bot():
 		_load_bot_chips.call_deferred()
+	elif _is_zune() or str(conv.get("username", "")) == Api.ZENO_USERNAME:
+		_load_ai_chips.call_deferred()
 	foot.add_child(_round_btn("paperclip", func(): UI.sheet("إرفاق", [
 		{"text": "كاميرا", "icon": "camera", "cb": _open_camera},
 		{"text": "صورة", "icon": "image", "cb": func(): photo.pick()},
