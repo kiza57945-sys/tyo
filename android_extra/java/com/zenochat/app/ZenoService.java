@@ -238,6 +238,7 @@ public class ZenoService extends Service {
             case "file": return "📎 ملف";
             case "audio": return "🎤 رسالة صوتية";
             case "capsule": return "⏳ كبسولة زمنية";
+            case "question": return "❓ " + m.optString("body", "سؤال جديد");
             case "system": return "ℹ️ تحديث في المجموعة";
             default:
                 String b = m.optString("body", "");

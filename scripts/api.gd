@@ -1554,3 +1554,16 @@ func bot_info(username: String) -> Dictionary:
 					out.commands.append({"command": str(c.command).trim_prefix("/"), "description": str(c.get("description", ""))})
 	_bot_info_cache[username] = out
 	return out
+
+
+# ---------------------------------------------------------------- أسئلة مفتوحة (للقنوات والمجموعات)
+func create_question(conv: String, question: String) -> int:
+	var d = await rpc_data("create_question", {"conv": conv, "question": question})
+	return int(d) if d != null else 0
+
+func answer_question(mid: int, txt: String) -> bool:
+	return await rpc_ok("answer_question", {"mid": mid, "txt": txt})
+
+func question_answers(mid: int) -> Array:
+	var d = await rpc_data("question_answers_list", {"mid": mid})
+	return d if typeof(d) == TYPE_ARRAY else []

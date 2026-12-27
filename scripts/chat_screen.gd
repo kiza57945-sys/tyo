@@ -356,7 +356,8 @@ func _footer() -> Control:
 		{"text": "ملف (pdf, zip, docx, mp3…)", "icon": "file-text", "cb": _pick_file},
 		{"text": "توليد صورة بالذكاء الاصطناعي ✨", "icon": "sparkles", "cb": _imagine_dialog},
 		{"text": "كبسولة زمنية ⏳ (رسالة تُفتح في المستقبل)", "icon": "lock", "cb": _capsule_dialog},
-		{"text": "استطلاع رأي", "icon": "check-check", "cb": _poll_dialog}])))
+		{"text": "استطلاع رأي", "icon": "check-check", "cb": _poll_dialog},
+		{"text": "سؤال مفتوح ❓ (الجميع يجيبون بنص)", "icon": "message-circle", "cb": func(): _text_dialog("سؤال مفتوح", "اكتب سؤالك للمشتركين", 300, _post_question)}])))
 	input = UI.field("اكتب رسالة")
 	input.custom_minimum_size.y = 76
 	input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1193,6 +1194,72 @@ func _poll_dialog() -> void:
 	ok.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(ok)
 
+## نافذة نص بسيطة: عنوان + حقل + إرسال. cb(text)
+func _text_dialog(title: String, hint: String, max_len: int, cb: Callable) -> void:
+	var ov := ColorRect.new()
+	ov.color = Color(0, 0, 0, 0.65)
+	ov.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ov.z_index = 160
+	add_child(ov)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ov.add_child(center)
+	var card := PanelContainer.new()
+	card.custom_minimum_size.x = 640
+	var st := UI.box(UI.PANEL, 28)
+	st.set_content_margin_all(26)
+	card.add_theme_stylebox_override("panel", st)
+	center.add_child(card)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	card.add_child(v)
+	v.add_child(UI.label(title, 30, UI.TEXT))
+	var f := UI.field(hint)
+	f.max_length = max_len
+	v.add_child(f)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	v.add_child(row)
+	var cancel := UI.button("إلغاء", func(): ov.queue_free(), "soft")
+	cancel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(cancel)
+	var go := func():
+		var t := f.text.strip_edges()
+		if t == "":
+			return
+		ov.queue_free()
+		cb.call(t)
+	var ok := UI.button("إرسال", go, "gold")
+	ok.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(ok)
+	f.text_submitted.connect(func(_t): go.call())
+	f.grab_focus()
+
+func _post_question(t: String) -> void:
+	var id: int = await Api.create_question(str(conv.id), t)
+	if id > 0:
+		fast_until = Time.get_unix_time_from_system() + 10.0
+		_poll()
+	else:
+		UI.toast("تعذر نشر السؤال")
+
+func _post_answer(mid: int, t: String) -> void:
+	if await Api.answer_question(mid, t):
+		UI.toast("✅ تم إرسال إجابتك")
+	else:
+		UI.toast("تعذر إرسال الإجابة")
+
+func _show_answers(mid: int) -> void:
+	var rows: Array = await Api.question_answers(mid)
+	if rows.is_empty():
+		UI.toast("لا إجابات بعد")
+		return
+	var items: Array = []
+	for r in rows.slice(0, 30):
+		var nm := "أنت" if bool(r.get("is_me", false)) else str(r.get("display_name", "مستخدم"))
+		items.append({"text": "%s: %s" % [nm, str(r.get("body", ""))], "icon": "message-circle", "cb": func(): pass})
+	UI.sheet("الإجابات (%d)" % rows.size(), items)
+
 func _react_picker(mid: int) -> void:
 	var layer := Control.new()
 	layer.z_index = 160
@@ -1496,6 +1563,7 @@ func _preview(m: Dictionary) -> String:
 		"audio": return "🎤 رسالة صوتية"
 		"file": return "📎 " + str(m.get("body", ""))
 		"poll": return "📊 " + str(m.get("body", ""))
+		"question": return "❓ " + str(m.get("body", ""))
 		"system": return Markup.system_text(m)
 		"capsule": return "⏳ كبسولة زمنية"
 	return str(m.get("body", "")).replace("\n", " ")
@@ -2116,6 +2184,17 @@ func _bubble_content(m: Dictionary, mine: bool, grouped: bool, prof, kind: Strin
 		pb.custom_minimum_size.x = 440
 		inner.add_child(pb)
 		poll_boxes[int(m.get("id", -1))] = pb
+	if kind == "question" and int(m.get("id", -1)) > 0:
+		var qid := int(m.id)
+		var qr := HBoxContainer.new()
+		qr.add_theme_constant_override("separation", 8)
+		var ab := UI.button("✍️ أجب", func(): _text_dialog("إجابتك", "اكتب إجابتك", 300, func(t: String): _post_answer(qid, t)), "gold")
+		var lb := UI.button("💬 الإجابات", func(): _show_answers(qid), "soft")
+		for b in [ab, lb]:
+			b.custom_minimum_size.y = 56
+			b.add_theme_font_size_override("font_size", 21)
+			qr.add_child(b)
+		inner.add_child(qr)
 	var tbase := UI.local_hm(str(m.get("created_at", "")))
 	if m.get("edited_at") != null:
 		tbase += "  · معدّلة"
