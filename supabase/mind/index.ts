@@ -5,7 +5,8 @@ const url = Deno.env.get("SUPABASE_URL")!;
 const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 const json = (o: unknown, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { "Content-Type": "application/json" } });
 const NZ = "https://api.nezuko-wa.web.id/api/ai/";
-const tmo = (ms = 25_000) => AbortSignal.timeout(ms);
+const tmo = (ms = 50_000) => AbortSignal.timeout(ms);
+const OVH = "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1";
 const LIM = { chat: 40, image: 8, items: 300 };
 
 type Turn = { role: string; content: string };
@@ -22,12 +23,15 @@ async function oai(base: string, model: string, system: string, turns: Turn[], k
   const r = await fetch(base + "/chat/completions", {
     method: "POST", signal: tmo(),
     headers: { "Content-Type": "application/json", ...(key ? { Authorization: `Bearer ${key}` } : {}) },
-    body: JSON.stringify({ model, messages: [{ role: "system", content: system }, ...turns], max_tokens: 1400, temperature: 0.5 }),
+    body: JSON.stringify({ model, messages: [{ role: "system", content: system }, ...turns], max_tokens: 3500, temperature: 0.5 }),
   });
   if (!r.ok) throw new Error("http " + r.status);
-  const t = String((await r.json())?.choices?.[0]?.message?.content ?? "").trim();
+  const msg = (await r.json())?.choices?.[0]?.message;
+  const t = String(msg?.content ?? "").trim();
   if (t.length < 2) throw new Error("empty");
-  return t;
+  const rs = String(msg?.reasoning ?? msg?.reasoning_content ?? "").trim();
+  // نماذج الاستدلال تعيد تفكيرها الحقيقي في حقل مستقل: ندمجه إن لم يكتب النموذج وسم التفكير بنفسه
+  return rs && !/<(think|thinking|reasoning)>/i.test(t) ? `<think>${rs.slice(0, 1800)}</think>${t}` : t;
 }
 async function nezuko(system: string, turns: Turn[]): Promise<string> {
   const r = await fetch(NZ + "chat", { method: "POST", headers: { "Content-Type": "application/json" }, signal: tmo(),
@@ -39,9 +43,12 @@ async function nezuko(system: string, turns: Turn[]): Promise<string> {
 }
 async function llm(system: string, turns: Turn[]): Promise<string> {
   const chain: [string, () => Promise<string>][] = [
-    ["ovh", () => oai("https://oai.endpoints.kepler.ai.cloud.ovh.net/v1", "Meta-Llama-3_3-70B-Instruct", system, turns)],
+    // الأقوى مفتوح المصدر المتاح مجاناً (OVH): DeepSeek V4.1 ثم Qwen3.5 397B ثم gpt-oss 120B ثم Llama 3.3
+    ["deepseek", () => oai(OVH, "DeepSeek-V4.1-Flash-1017", system, turns)],
+    ["qwen397", () => oai(OVH, "Qwen3.5-397B-A17B", system, turns)],
+    ["gptoss", () => oai(OVH, "gpt-oss-120b", system, turns)],
+    ["llama", () => oai(OVH, "Meta-Llama-3_3-70B-Instruct", system, turns)],
     ["nz", () => nezuko(system, turns)],
-    ["ovh-qwen", () => oai("https://oai.endpoints.kepler.ai.cloud.ovh.net/v1", "Qwen2.5-72B-Instruct", system, turns)],
     ["pol", () => oai("https://text.pollinations.ai/openai", "openai-fast", system, turns, Deno.env.get("ZENO_API_KEY"))],
     ["pol-mistral", () => oai("https://text.pollinations.ai/openai", "mistral", system, turns, Deno.env.get("ZENO_API_KEY"))],
   ];
@@ -168,7 +175,7 @@ Deno.serve(async (req) => {
       if (!(await rate(owner, "image"))) return json({ error: "rate", message: "وصلت حد الصور في الساعة" }, 429);
       let en = p;
       try { // ترجمة/تحسين الوصف إلى إنجليزية مفصّلة لجودة أعلى
-        en = (await llm("Rewrite the user's image idea as ONE detailed English image-generation prompt (subject, style, lighting, composition). Output only the prompt, max 60 words.", [{ role: "user", content: p }])).replace(/^["'\s]+|["'\s]+$/g, "").slice(0, 500) || p;
+        en = split(await llm("Rewrite the user's image idea as ONE detailed English image-generation prompt (subject, style, lighting, composition). Output only the prompt, max 60 words.", [{ role: "user", content: p }])).answer.replace(/^["'\s]+|["'\s]+$/g, "").slice(0, 500) || p;
       } catch (_) { /* استخدم الأصل */ }
       const img = await makeImage(en);
       if (!img) return json({ error: "gen_failed", message: "تعذّر توليد الصورة الآن، أعد المحاولة" }, 502);
