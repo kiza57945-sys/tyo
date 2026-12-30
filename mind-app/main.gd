@@ -366,9 +366,38 @@ func _gen_image() -> void:
 	img_box.add_child(tr)
 	img_box.move_child(tr, 3)
 	var link := str(r["url"])
+	var ext := "png" if bytes[0] == 0x89 else ("webp" if bytes[0] == 0x52 else "jpg")
+	var sv := _btn("💾 حفظ في المعرض", func(): _save_image(bytes, ext), true)
+	img_box.add_child(sv)
+	img_box.move_child(sv, 4)
 	var cp := _btn("📋 نسخ رابط الصورة", func(): DisplayServer.clipboard_set(link); _toast("تم النسخ"))
 	img_box.add_child(cp)
 	img_box.move_child(cp, 4)
+
+func _save_image(bytes: PackedByteArray, ext: String) -> void:
+	var fname := "mind_%d.%s" % [int(Time.get_unix_time_from_system()), ext]
+	# نافذة حفظ النظام (تعمل مع أندرويد الحديث بلا صلاحيات): اختر مجلد Pictures ليظهر في المعرض
+	var e := DisplayServer.file_dialog_show("احفظ الصورة", OS.get_system_dir(OS.SYSTEM_DIR_PICTURES), fname, false,
+		DisplayServer.FILE_DIALOG_MODE_SAVE_FILE, PackedStringArray(["*.%s;صورة" % ext]),
+		func(ok: bool, paths: PackedStringArray, _f: int):
+			if not ok or paths.is_empty():
+				return
+			var f := FileAccess.open(paths[0], FileAccess.WRITE)
+			if f == null:
+				_toast("تعذّر الحفظ في هذا المكان")
+				return
+			f.store_buffer(bytes)
+			f.close()
+			_toast("تم الحفظ ✅"))
+	if e != OK:
+		var p := OS.get_system_dir(OS.SYSTEM_DIR_PICTURES).path_join(fname)
+		var f2 := FileAccess.open(p, FileAccess.WRITE)
+		if f2:
+			f2.store_buffer(bytes)
+			f2.close()
+			_toast("تم الحفظ في Pictures")
+		else:
+			_toast("الحفظ غير متاح، استخدم نسخ الرابط")
 
 # ---------- التدريب ----------
 func _train_page() -> Control:
