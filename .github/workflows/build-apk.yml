@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main, master]
+    paths-ignore: ["mind-app/**", ".github/workflows/build-mind.yml"]
 
 permissions:
   contents: write

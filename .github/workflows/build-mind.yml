@@ -1,0 +1,80 @@
+name: Build Mind APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    paths: ["mind-app/**", ".github/workflows/build-mind.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    defaults:
+      run:
+        working-directory: mind-app
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GODOT_ANDROID_KEYSTORE_DEBUG_PATH: ${{ github.workspace }}/debug.keystore
+      GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+      GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Android SDK
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platform-tools" "build-tools;35.0.1" "platforms;android-35" "cmake;3.10.2.4988404" "ndk;28.1.13356709"
+
+      - uses: chickensoft-games/setup-godot@v2
+        with:
+          version: 4.6.0
+          use-dotnet: false
+          include-templates: true
+
+      - name: Prepare Godot Android build
+        run: |
+          TPL=$(find ~/.local/share/godot/export_templates -name android_source.zip | head -1)
+          mkdir -p android/build
+          unzip -q "$TPL" -d android/build
+          echo "4.6.stable" > android/.build_version
+          touch android/build/.gdignore
+          mkdir -p ~/.config/godot
+          cat > ~/.config/godot/editor_settings-4.6.tres <<EOT
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          EOT
+          cp ../ci/zenochat-debug.keystore ../debug.keystore
+
+      - name: Stamp version
+        run: sed -i "s/^version\/code=.*/version\/code=${{ github.run_number }}/" export_presets.cfg
+
+      - name: Import project
+        run: |
+          mkdir -p build
+          godot --headless --import || true
+          godot --headless --import || true
+
+      - name: Export APK
+        run: |
+          godot --headless --export-debug "Android" build/mind.apk
+          ls -la build
+
+      - name: Publish release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view mind-latest >/dev/null 2>&1 || gh release create mind-latest --title "Mind AI APK" --notes "Debug APK, built automatically." --target "$GITHUB_SHA"
+          cp build/mind.apk build/MindAI.apk
+          gh release upload mind-latest build/MindAI.apk --clobber
