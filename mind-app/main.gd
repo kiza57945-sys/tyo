@@ -20,6 +20,9 @@ var chat_scroll: ScrollContainer
 var chat_in: LineEdit
 var send_btn: Button
 var busy := false
+var web_on := false
+var web_btn: Button
+var auto_chk: CheckButton
 var img_in: LineEdit
 var img_box: VBoxContainer
 var img_btn: Button
@@ -216,12 +219,23 @@ func _chat_page() -> Control:
 	chat_in.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	chat_in.text_submitted.connect(func(_t): _send_chat())
 	row.add_child(chat_in)
+	web_btn = _btn("🌐", func():
+		web_on = not web_on
+		_web_style()
+		_toast("بحث الإنترنت: دائماً" if web_on else "بحث الإنترنت: تلقائي عند الحاجة"))
+	web_btn.custom_minimum_size = Vector2(84, 76)
+	row.add_child(web_btn)
+	_web_style()
 	send_btn = _btn("إرسال", _send_chat, true)
 	send_btn.custom_minimum_size = Vector2(150, 76)
 	row.add_child(send_btn)
 	return v
 
-func _bubble(role: String, text: String, thinking := "", used: Array = []) -> Control:
+func _web_style() -> void:
+	for st in ["normal", "hover", "focus"]:
+		web_btn.add_theme_stylebox_override(st, _box(ACCENT if web_on else CARD, 22, 12))
+
+func _bubble(role: String, text: String, thinking := "", used: Array = [], sources: Array = []) -> Control:
 	var mine := role == "user"
 	var wrap := HBoxContainer.new()
 	var m := MarginContainer.new()
@@ -253,6 +267,13 @@ func _bubble(role: String, text: String, thinking := "", used: Array = []) -> Co
 		for u in used:
 			names.append(str((u as Dictionary).get("title", "")))
 		col.add_child(_label("📎 استند إلى: " + "، ".join(names), 20, GOLD))
+	for sr in sources:
+		var sd: Dictionary = sr
+		var u := str(sd.get("url", ""))
+		var sb := _btn("🔗 " + str(sd.get("title", u)).left(46), func(): OS.shell_open(u))
+		sb.custom_minimum_size.y = 52
+		sb.add_theme_font_size_override("font_size", 20)
+		col.add_child(sb)
 	if mine:
 		wrap.alignment = BoxContainer.ALIGNMENT_BEGIN
 	else:
@@ -274,7 +295,7 @@ func _render_history() -> void:
 		chat_list.add_child(mm)
 	for h in history:
 		var d: Dictionary = h
-		chat_list.add_child(_bubble(str(d.get("role", "user")), str(d.get("content", "")), str(d.get("thinking", "")), d.get("used", []) if d.get("used", []) is Array else []))
+		chat_list.add_child(_bubble(str(d.get("role", "user")), str(d.get("content", "")), str(d.get("thinking", "")), d.get("used", []) if d.get("used", []) is Array else [], d.get("sources", []) if d.get("sources", []) is Array else []))
 	_scroll_end()
 
 func _scroll_end() -> void:
@@ -297,10 +318,10 @@ func _send_chat() -> void:
 	var msgs: Array = []
 	for h in history.slice(maxi(0, history.size() - 12)):
 		msgs.append({"role": (h as Dictionary).get("role", "user"), "content": (h as Dictionary).get("content", "")})
-	var r := await _post({"action": "chat", "messages": msgs})
+	var r := await _post({"action": "chat", "messages": msgs, "web": true if web_on else null}, 150.0)
 	wait.queue_free()
 	if r.has("answer"):
-		history.append({"role": "assistant", "content": str(r["answer"]), "thinking": str(r.get("thinking", "")), "used": r.get("used", [])})
+		history.append({"role": "assistant", "content": str(r["answer"]), "thinking": str(r.get("thinking", "")), "used": r.get("used", []), "sources": r.get("sources", [])})
 	else:
 		history.append({"role": "assistant", "content": "⚠️ " + str(r.get("message", "حدث خطأ، أعد المحاولة"))})
 	_save_state()
@@ -412,6 +433,15 @@ func _train_page() -> Control:
 	v.add_theme_constant_override("separation", 12)
 	m.add_child(v)
 	v.add_child(_label("علّمني: كل ما تضيفه هنا أعتمد عليه في أجوبتي (ويخصّك وحدك).", 24, MUTED))
+	auto_chk = CheckButton.new()
+	auto_chk.text = "🤖 تدريب تلقائي: يتعلّم من محادثاتي (اسمي، تفضيلاتي، تصحيحاتي)"
+	auto_chk.button_pressed = true
+	auto_chk.add_theme_font_size_override("font_size", 24)
+	auto_chk.add_theme_color_override("font_color", TEXT)
+	auto_chk.toggled.connect(func(on: bool):
+		await _post({"action": "instructions", "auto_learn": on}, 30.0)
+		_toast("التدريب التلقائي: " + ("مفعّل" if on else "متوقف")))
+	v.add_child(auto_chk)
 	v.add_child(_label("① تعليمات أسلوبي", 28, GOLD))
 	ins_edit = TextEdit.new()
 	ins_edit.placeholder_text = "مثال: أجب بإيجاز دائماً، وخاطبني باسم سامي."
@@ -492,6 +522,7 @@ func _refresh_kb() -> void:
 	if not r.has("items"):
 		return
 	ins_edit.text = str(r.get("instructions", ""))
+	auto_chk.set_pressed_no_signal(bool(r.get("auto_learn", true)))
 	for c in kb_list.get_children():
 		c.queue_free()
 	var items: Array = r["items"]
