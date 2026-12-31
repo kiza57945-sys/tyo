@@ -19,16 +19,17 @@ async function bing(q: string): Promise<Hit[]> {
   if (!r.ok) throw new Error("bing " + r.status);
   const html = await r.text();
   const out: Hit[] = [];
-  for (const blk of html.split('<li class="b_algo"').slice(1)) {
-    if (out.length >= 5) break;
-    const a = blk.match(/<h2[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/);
-    if (!a) continue;
-    let u = a[1].replace(/&amp;/g, "&");
+  const re = /<h2[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(html)) && out.length < 5) {
+    let u = m[1].replace(/&amp;/g, "&");
     const e = u.match(/[?&]u=a1([A-Za-z0-9_-]+)/);
     if (e) { try { u = atob(e[1].replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(e[1].length / 4) * 4, "=")); } catch { continue; } }
-    if (!/^https?:/.test(u)) continue;
-    const p = blk.match(/<p[^>]*>([\s\S]*?)<\/p>/);
-    out.push({ title: strip(a[2]).slice(0, 120), url: u, snippet: p ? strip(p[1]).slice(0, 300) : "" });
+    if (!/^https?:/.test(u) || /(^https?:\/\/[^/]*(bing|microsoft)\.com)/.test(u)) continue;
+    const title = strip(m[2]).slice(0, 120);
+    if (!title) continue;
+    const p = html.slice(re.lastIndex, re.lastIndex + 2500).match(/<p[^>]*>([\s\S]*?)<\/p>/);
+    out.push({ title, url: u, snippet: p ? strip(p[1]).slice(0, 300) : "" });
   }
   return out;
 }
@@ -45,6 +46,15 @@ async function gnews(q: string): Promise<Hit[]> {
     if (t && l) out.push({ title: strip(t).slice(0, 120), url: strip(l), snippet: strip(strip(d)).slice(0, 200) });
   }
   return out;
+}
+
+async function tavily(q: string, key: string): Promise<Hit[]> {
+  const r = await fetch("https://api.tavily.com/search", { method: "POST", signal: AbortSignal.timeout(12000),
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + key },
+    body: JSON.stringify({ query: q, max_results: 5, search_depth: "basic", include_answer: false }) });
+  if (!r.ok) throw new Error("tavily " + r.status);
+  const j = await r.json();
+  return (j?.results ?? []).map((x: any) => ({ title: String(x.title ?? "").slice(0, 120), url: String(x.url), snippet: String(x.content ?? "").slice(0, 400) }));
 }
 
 async function wiki(q: string): Promise<Hit[]> {
@@ -70,8 +80,9 @@ let webErr = "";
 async function webSearch(q: string): Promise<{ hits: Hit[]; ctx: string }> {
   webErr = "";
   let hits: Hit[] = [];
-  try { hits = await bing(q); if (!hits.length) webErr += "bing:0 "; } catch (e) { webErr += "bing:" + String(e).slice(0, 50) + " "; }
-  if (!hits.length) { try { hits = await gnews(q); if (!hits.length) webErr += "gnews:0 "; } catch (e) { webErr += "gnews:" + String(e).slice(0, 50) + " "; } }
+  const tk = Deno.env.get("TAVILY_API_KEY");
+  if (tk) { try { hits = await tavily(q, tk); } catch (e) { webErr += "tavily:" + String(e).slice(0, 40) + " "; } }
+  if (!hits.length) try { hits = await bing(q); if (!hits.length) webErr += "bing:0 "; } catch (e) { webErr += "bing:" + String(e).slice(0, 50) + " "; }
   if (!hits.length) { try { hits = await wiki(q); } catch (e) { console.error("wiki failed", String(e)); } }
   if (!hits.length) return { hits, ctx: "" };
   const top = await pageText(hits[0].url);
