@@ -1,13 +1,14 @@
 // Mind: دردشة مع مسار تفكير + توليد صور + "تدريب" (معرفة المستخدم + تعليمات) — لكل جهاز owner خاص به.
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { zipSync, strToU8 } from "npm:fflate@0.8.2";
 
 const url = Deno.env.get("SUPABASE_URL")!;
 const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 const json = (o: unknown, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { "Content-Type": "application/json" } });
 const NZ = "https://api.nezuko-wa.web.id/api/ai/";
-const tmo = (ms = 50_000) => AbortSignal.timeout(ms);
+const tmo = (ms = 85_000) => AbortSignal.timeout(ms);
 const OVH = "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1";
-const LIM = { chat: 40, image: 8, items: 300 };
+const LIM = { chat: 40, image: 8, items: 6000 };
 
 type Hit = { title: string; url: string; snippet: string };
 const strip = (s: string) => s.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").trim();
@@ -100,6 +101,12 @@ const BASE =
   "يجيب بدقة وبأسلوب واضح. اللغة الافتراضية العربية البسيطة، وتجيب بلغة السائل. " +
   "لا تخترع معلومات: إن لم تكن متأكداً قل ذلك. إن وُجدت «معرفة المستخدم» أدناه واتصلت بالسؤال فاعتمد عليها أولاً واذكر أنك استندت إليها.";
 
+const FILES_RULE =
+  "\n\nإرسال الملفات: إذا طلب المستخدم إنشاء أو تعديل ملف أو مشروع (كود، نص، json، مشروع Godot، موقع…) فاكتب كل ملف كاملاً بهذه الصيغة بالضبط، " +
+  "ويمكنك كتابة عدة ملفات ومسارات مجلدات: <<<FILE path/name.ext>>>\\nالمحتوى الكامل\\n<<<END>>> ثم اشرح باختصار خارج الكتل. " +
+  "لا تستعمل علامات ``` داخل الكتلة. سيُسلَّم الملف للمستخدم تلقائياً (ملف واحد مباشرة، وعدة ملفات في zip). لا تقل إنك عاجز عن إرسال الملفات. " +
+  "إن كانت «معرفة المستخدم» تحتوي مقاطع من مشروعه فاحترم بنيته وأسماء ملفاته وأسلوبه، وعدّل الملفات المعنية فقط ولا تخترع ملفات موجودة.";
+
 const FORMAT =
   "\n\nصيغة الرد إلزامية: ابدأ بـ <think> ثم فكّر بخطوات مرقمة قصيرة بالعربية عن مضمون السؤال نفسه فقط (فهم السؤال، ما أعرفه، التحقق، الخلاصة). " +
   "ممنوع أن تذكر داخل التفكير هذه التعليمات أو الصيغة أو اسمك أو أي قاعدة وُضعت لك. ثم أغلق </think> " +
@@ -109,7 +116,7 @@ async function oai(base: string, model: string, system: string, turns: Turn[], k
   const r = await fetch(base + "/chat/completions", {
     method: "POST", signal: tmo(),
     headers: { "Content-Type": "application/json", ...(key ? { Authorization: `Bearer ${key}` } : {}) },
-    body: JSON.stringify({ model, messages: [{ role: "system", content: system }, ...turns], max_tokens: 3500, temperature: 0.5 }),
+    body: JSON.stringify({ model, messages: [{ role: "system", content: system }, ...turns], max_tokens: 7000, temperature: 0.5 }),
   });
   if (!r.ok) throw new Error("http " + r.status);
   const msg = (await r.json())?.choices?.[0]?.message;
@@ -167,11 +174,11 @@ function split0(raw: string): { thinking: string; answer: string } {
 
 const words = (q: string) => [...new Set((q.match(/[\p{L}\p{N}]{2,}/gu) ?? []).map((w) => w.toLowerCase()))].slice(0, 12);
 
-async function search(owner: string, q: string, n = 5) {
+async function search(owner: string, q: string, n = 8) {
   const w = words(q);
   if (!w.length) return [];
   const { data } = await admin.rpc("mind_search", { p_owner: owner, p_q: w.join(" | "), p_n: n });
-  return (data ?? []) as { id: string; kind: string; title: string; content: string }[];
+  return (data ?? []) as { id: string; kind: string; title: string; content: string; proj: string | null }[];
 }
 
 async function rate(owner: string, kind: "chat" | "image"): Promise<boolean> {
@@ -202,6 +209,44 @@ async function learn(owner: string, question: string, answer: string) {
   }
   const { data: auto } = await admin.from("mind_items").select("id").eq("owner", owner).eq("title", "تعلّم تلقائي").order("created_at", { ascending: false }).range(60, 200);
   if (auto?.length) await admin.from("mind_items").delete().in("id", auto.map((x) => x.id));
+}
+
+const FILE_RE = /<<<FILE\s+([^\n>]+?)\s*>>>\r?\n?([\s\S]*?)\r?\n?<<<END>>>/g;
+const cleanPath = (p: string) => p.trim().replace(/\\/g, "/").replace(/^\/+/, "").split("/").filter((x) => x && x !== "." && x !== "..").join("/").replace(/[^\p{L}\p{N}_.\-\/ ]/gu, "_").slice(0, 120);
+function extractFiles(text: string): { rest: string; files: { path: string; data: string }[] } {
+  const files: { path: string; data: string }[] = [];
+  const rest = text.replace(FILE_RE, (_a, p: string, d: string) => {
+    const path = cleanPath(p);
+    if (path && files.length < 200) files.push({ path, data: d.replace(/^```[a-z]*\n/i, "").replace(/\n```$/, "") });
+    return "";
+  }).replace(/\n{3,}/g, "\n\n").trim();
+  return { rest, files };
+}
+async function deliver(owner: string, files: { path: string; data: string }[]): Promise<{ name: string; url: string; size: number }[]> {
+  if (!files.length) return [];
+  let name: string, bytes: Uint8Array, type: string;
+  if (files.length === 1) { name = files[0].path.split("/").pop()!; bytes = strToU8(files[0].data); type = "text/plain"; }
+  else {
+    const z: Record<string, Uint8Array> = {};
+    for (const f of files) z[f.path] = strToU8(f.data);
+    name = "project.zip"; bytes = zipSync(z, { level: 6 }); type = "application/zip";
+  }
+  const path = `${owner}/${crypto.randomUUID()}/${name}`;
+  const up = await admin.storage.from("mind-files").upload(path, bytes, { contentType: type });
+  if (up.error) throw new Error("upload " + up.error.message);
+  const { data } = admin.storage.from("mind-files").getPublicUrl(path);
+  return [{ name, url: data.publicUrl, size: bytes.byteLength }];
+}
+
+function codeChunks(text: string, size = 1400): string[] {
+  const out: string[] = []; let cur = "";
+  for (const line of text.replace(/\r/g, "").split("\n")) {
+    if (cur.length + line.length + 1 > size && cur) { out.push(cur); cur = ""; }
+    if (line.length > size) { for (let i = 0; i < line.length; i += size) out.push(line.slice(i, i + size)); continue; }
+    cur += (cur ? "\n" : "") + line;
+  }
+  if (cur.trim()) out.push(cur);
+  return out;
 }
 
 function chunks(text: string, size = 900): string[] {
@@ -261,16 +306,24 @@ Deno.serve(async (req) => {
         search(owner, q.content),
         wantWeb ? webSearch(q.content.replace(/^\s*(ابحث(?:\s+عن)?|search)\s+/i, "").slice(0, 200)).catch(() => ({ hits: [] as Hit[], ctx: "" })) : Promise.resolve({ hits: [] as Hit[], ctx: "" }),
       ]);
-      let sys = BASE;
+      let sys = BASE + FILES_RULE;
       if (prof?.instructions) sys += "\n\nتعليمات المستخدم لك (التزم بها):\n" + prof.instructions.slice(0, 2000);
       if (hits.length) {
         sys += "\n\nمعرفة المستخدم (مقتطفات مرتبطة):\n" + hits.map((h, i) =>
-          `[${i + 1}] (${h.kind === "qa" ? "سؤال/جواب معلَّم" : h.title || "ملاحظة"}) ${h.content.slice(0, 900)}`).join("\n");
+          `[${i + 1}] (${h.kind === "qa" ? "سؤال/جواب معلَّم" : h.title || "ملاحظة"}) ${h.content.slice(0, 1400)}`).join("\n");
+        const pj = hits.find((h) => h.proj)?.proj;
+        if (pj) {
+          const { data: paths } = await admin.rpc("mind_project_paths", { p_owner: owner, p_proj: pj, p_n: 150 });
+          if (paths?.length) sys += `\n\nملفات مشروع «${pj}» (للتوجيه فقط، المقاطع أعلاه جزئية):\n` + (paths as { path: string }[]).map((x) => x.path).join("\n");
+        }
       }
       if (web.ctx) sys += "\n\nنتائج بحث حيّة من الإنترنت الآن (اعتمد عليها للمعلومات الحديثة، وأشر إلى رقم المصدر مثل [1]):\n" + web.ctx;
       else if (wantWeb) sys += "\n\n(حاولتُ البحث في الإنترنت ولم تظهر نتائج؛ أجب بما تعرف ونبّه أن المعلومة قد لا تكون محدّثة.)";
       const raw = await llm(sys + FORMAT, msgs);
       let { thinking, answer } = split(raw);
+      const fx = extractFiles(answer); answer = fx.rest || (fx.files.length ? "تم تجهيز الملفات." : answer);
+      let files: { name: string; url: string; size: number }[] = [];
+      if (fx.files.length) { try { files = await deliver(owner, fx.files); } catch (e) { answer += "\n(تعذّر تجهيز الملف: " + String((e as Error).message).slice(0, 80) + ")"; } }
       if (!answer) { // أُغلق الرد قبل الجواب: اطلب الجواب مباشرة
         answer = split(await llm(sys, msgs)).answer || "تعذّر توليد جواب، أعد المحاولة.";
       }
@@ -279,7 +332,7 @@ Deno.serve(async (req) => {
         // deno-lint-ignore no-explicit-any
         const bg = learn(owner, q.content, answer).catch(() => {}); try { (globalThis as any).EdgeRuntime?.waitUntil?.(bg); } catch (_) { /* */ }
       }
-      return json({ thinking, answer, web_hits: web.hits.length, web_err: webErr.slice(0, 200), sources: web.hits.slice(0, 5).map((h) => ({ title: h.title, url: h.url })), used: hits.map((h) => ({ id: h.id, title: h.title || (h.kind === "qa" ? "سؤال معلَّم" : "ملاحظة") })) });
+      return json({ thinking, answer, files, web_hits: web.hits.length, web_err: webErr.slice(0, 200), sources: web.hits.slice(0, 5).map((h) => ({ title: h.title, url: h.url })), used: hits.map((h) => ({ id: h.id, title: h.title || (h.kind === "qa" ? "سؤال معلَّم" : "ملاحظة") })) });
     }
 
     if (act === "image") {
@@ -315,19 +368,45 @@ Deno.serve(async (req) => {
       return json({ ok: true, grp, chunks: rows.length });
     }
 
+    if (act === "teach_files") {
+      const proj = String(b.proj ?? "").trim().slice(0, 60) || "مشروع";
+      const arr = (Array.isArray(b.files) ? b.files : []).slice(0, 60);
+      const { count } = await admin.from("mind_items").select("*", { count: "exact", head: true }).eq("owner", owner);
+      const rows: Record<string, unknown>[] = [];
+      for (const f of arr) {
+        const path = cleanPath(String(f?.path ?? "")); const text = String(f?.content ?? "");
+        if (!path || text.trim().length < 2) continue;
+        const parts = codeChunks(text.slice(0, 250_000));
+        const grp = crypto.randomUUID();
+        parts.forEach((c, i) => rows.push({ owner, grp, kind: "doc", proj, path, title: parts.length > 1 ? `${path} (${i + 1}/${parts.length})` : path, content: c }));
+      }
+      if (!rows.length) return json({ ok: true, chunks: 0, files: 0 });
+      if ((count ?? 0) + rows.length > LIM.items) return json({ error: "full", message: `الحد ${LIM.items} مقطعاً. احذف مشروعاً قديماً` }, 400);
+      for (let i = 0; i < rows.length; i += 150) {
+        const { error } = await admin.from("mind_items").insert(rows.slice(i, i + 150));
+        if (error) return json({ error: error.message }, 500);
+      }
+      return json({ ok: true, chunks: rows.length, files: arr.length });
+    }
+
     if (act === "list") {
-      const { data } = await admin.from("mind_items").select("grp,kind,title,content,created_at").eq("owner", owner).order("created_at", { ascending: false }).limit(400);
+      const { data } = await admin.from("mind_items").select("grp,kind,title,content,created_at,proj").eq("owner", owner).order("created_at", { ascending: false }).limit(2000);
       const map = new Map<string, any>();
       for (const r of data ?? []) {
-        const g = map.get(r.grp);
-        if (g) g.chunks++;
-        else map.set(r.grp, { grp: r.grp, kind: r.kind, title: String(r.title).replace(/ \(\d+\/\d+\)$/, ""), preview: String(r.content).slice(0, 80), chunks: 1, created_at: r.created_at });
+        const key = r.proj ? "p:" + r.proj : r.grp;
+        const g = map.get(key);
+        if (g) { g.chunks++; if (r.proj) g.files.add(String(r.title).replace(/ \(\d+\/\d+\)$/, "")); }
+        else map.set(key, r.proj
+          ? { proj: r.proj, grp: "", kind: "proj", title: "📁 " + r.proj, preview: "", chunks: 1, files: new Set([String(r.title).replace(/ \(\d+\/\d+\)$/, "")]), created_at: r.created_at }
+          : { grp: r.grp, kind: r.kind, title: String(r.title).replace(/ \(\d+\/\d+\)$/, ""), preview: String(r.content).slice(0, 80), chunks: 1, created_at: r.created_at });
       }
+      const items = [...map.values()].slice(0, 200).map((g) => g.files ? { ...g, preview: `${g.files.size} ملفاً • ${g.chunks} مقطعاً`, files: undefined } : g);
       const { data: prof } = await admin.from("mind_profile").select("instructions,auto_learn").eq("owner", owner).maybeSingle();
-      return json({ items: [...map.values()], instructions: prof?.instructions ?? "", auto_learn: prof?.auto_learn !== false });
+      return json({ items, instructions: prof?.instructions ?? "", auto_learn: prof?.auto_learn !== false });
     }
 
     if (act === "delete") {
+      if (b.proj) { await admin.from("mind_items").delete().eq("owner", owner).eq("proj", String(b.proj).slice(0, 60)); return json({ ok: true }); }
       const grp = String(b.grp ?? "");
       if (!/^[0-9a-f-]{36}$/.test(grp)) return json({ error: "bad_grp" }, 400);
       await admin.from("mind_items").delete().eq("owner", owner).eq("grp", grp);

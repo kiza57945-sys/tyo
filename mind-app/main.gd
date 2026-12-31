@@ -28,6 +28,8 @@ var img_box: VBoxContainer
 var img_btn: Button
 var ins_edit: TextEdit
 var kb_list: VBoxContainer
+var import_lbl: Label
+var importing := false
 var toast_lbl: Label
 
 func _ready() -> void:
@@ -235,7 +237,7 @@ func _web_style() -> void:
 	for st in ["normal", "hover", "focus"]:
 		web_btn.add_theme_stylebox_override(st, _box(ACCENT if web_on else CARD, 22, 12))
 
-func _bubble(role: String, text: String, thinking := "", used: Array = [], sources: Array = []) -> Control:
+func _bubble(role: String, text: String, thinking := "", used: Array = [], sources: Array = [], files: Array = []) -> Control:
 	var mine := role == "user"
 	var wrap := HBoxContainer.new()
 	var m := MarginContainer.new()
@@ -267,6 +269,13 @@ func _bubble(role: String, text: String, thinking := "", used: Array = [], sourc
 		for u in used:
 			names.append(str((u as Dictionary).get("title", "")))
 		col.add_child(_label("📎 استند إلى: " + "، ".join(names), 20, GOLD))
+	for fr in files:
+		var fd: Dictionary = fr
+		var furl := str(fd.get("url", ""))
+		var fname := str(fd.get("name", "file"))
+		var fb := _btn("⬇️ %s  (%d KB)" % [fname, maxi(1, int(fd.get("size", 0)) / 1024)], func(): _download_file(furl, fname), true)
+		fb.custom_minimum_size.y = 64
+		col.add_child(fb)
 	for sr in sources:
 		var sd: Dictionary = sr
 		var u := str(sd.get("url", ""))
@@ -295,7 +304,7 @@ func _render_history() -> void:
 		chat_list.add_child(mm)
 	for h in history:
 		var d: Dictionary = h
-		chat_list.add_child(_bubble(str(d.get("role", "user")), str(d.get("content", "")), str(d.get("thinking", "")), d.get("used", []) if d.get("used", []) is Array else [], d.get("sources", []) if d.get("sources", []) is Array else []))
+		chat_list.add_child(_bubble(str(d.get("role", "user")), str(d.get("content", "")), str(d.get("thinking", "")), d.get("used", []) if d.get("used", []) is Array else [], d.get("sources", []) if d.get("sources", []) is Array else [], d.get("files", []) if d.get("files", []) is Array else []))
 	_scroll_end()
 
 func _scroll_end() -> void:
@@ -321,7 +330,7 @@ func _send_chat() -> void:
 	var r := await _post({"action": "chat", "messages": msgs, "web": true if web_on else null}, 150.0)
 	wait.queue_free()
 	if r.has("answer"):
-		history.append({"role": "assistant", "content": str(r["answer"]), "thinking": str(r.get("thinking", "")), "used": r.get("used", []), "sources": r.get("sources", [])})
+		history.append({"role": "assistant", "content": str(r["answer"]), "thinking": str(r.get("thinking", "")), "used": r.get("used", []), "sources": r.get("sources", []), "files": r.get("files", [])})
 	else:
 		history.append({"role": "assistant", "content": "⚠️ " + str(r.get("message", "حدث خطأ، أعد المحاولة"))})
 	_save_state()
@@ -396,10 +405,25 @@ func _gen_image() -> void:
 	img_box.move_child(cp, 4)
 
 func _save_image(bytes: PackedByteArray, ext: String) -> void:
-	var fname := "mind_%d.%s" % [int(Time.get_unix_time_from_system()), ext]
+	_save_bytes(bytes, "mind_%d.%s" % [int(Time.get_unix_time_from_system()), ext], ext)
+
+func _download_file(url: String, fname: String) -> void:
+	_toast("جارٍ التنزيل…")
+	var req := HTTPRequest.new()
+	req.timeout = 120.0
+	add_child(req)
+	req.request(url)
+	var res: Array = await req.request_completed
+	req.queue_free()
+	if int(res[0]) != HTTPRequest.RESULT_SUCCESS or int(res[1]) != 200:
+		_toast("تعذّر تنزيل الملف")
+		return
+	_save_bytes(res[3], fname, fname.get_extension())
+
+func _save_bytes(bytes: PackedByteArray, fname: String, ext: String) -> void:
 	# نافذة حفظ النظام (تعمل مع أندرويد الحديث بلا صلاحيات): اختر مجلد Pictures ليظهر في المعرض
 	var e := DisplayServer.file_dialog_show("احفظ الصورة", OS.get_system_dir(OS.SYSTEM_DIR_PICTURES), fname, false,
-		DisplayServer.FILE_DIALOG_MODE_SAVE_FILE, PackedStringArray(["*.%s;صورة" % ext]),
+		DisplayServer.FILE_DIALOG_MODE_SAVE_FILE, PackedStringArray(["*.%s;ملف" % ext]),
 		func(ok: bool, paths: PackedStringArray, _f: int):
 			if not ok or paths.is_empty():
 				return
@@ -485,6 +509,9 @@ func _train_page() -> Control:
 		te.text = ""
 		ti.text = ""))
 	v.add_child(_btn("📂 استيراد ملف نصي (txt, md, csv, json, كود)", _pick_file))
+	v.add_child(_btn("📦 استيراد مشروع كامل (ملف zip)", _pick_zip))
+	import_lbl = _label("", 22, GOLD)
+	v.add_child(import_lbl)
 	v.add_child(_label("④ ما تعلّمه", 28, GOLD))
 	kb_list = VBoxContainer.new()
 	kb_list.add_theme_constant_override("separation", 8)
@@ -517,6 +544,83 @@ func _file_picked(ok: bool, paths: PackedStringArray, _f: int) -> void:
 		return
 	await _teach("doc", p.get_file(), t)
 
+const TEXT_EXT := ["gd", "tscn", "tres", "godot", "cfg", "txt", "md", "json", "csv", "py", "js", "ts", "tsx", "jsx", "html", "css", "xml", "yml", "yaml", "toml", "ini", "java", "kt", "kts", "gradle", "c", "h", "cpp", "hpp", "cs", "go", "rs", "rb", "php", "swift", "sh", "sql", "mjs", "vue", "svelte", "gdshader", "properties", "lua", "dart"]
+const SKIP_DIRS := ["/.git/", "node_modules/", "/.godot/", ".godot/", "/build/", "build/", "/android/build/", "/.import/", "/dist/", "/.gradle/", "/__pycache__/", "/vendor/"]
+
+func _pick_zip() -> void:
+	if importing:
+		return
+	DisplayServer.file_dialog_show("اختر ملف zip للمشروع", "", "", false, DisplayServer.FILE_DIALOG_MODE_OPEN_FILE,
+		PackedStringArray(["*.zip;مشروع مضغوط"]), _zip_picked)
+
+func _zip_picked(ok: bool, paths: PackedStringArray, _f: int) -> void:
+	if not ok or paths.is_empty():
+		return
+	_import_zip(paths[0])
+
+func _import_zip(path: String) -> void:
+	importing = true
+	import_lbl.text = "⏳ جارٍ قراءة الملف…"
+	var data := FileAccess.get_file_as_bytes(path)
+	if data.is_empty():
+		import_lbl.text = "تعذّرت قراءة الملف"
+		importing = false
+		return
+	var tmp := "user://import.zip"
+	var tf := FileAccess.open(tmp, FileAccess.WRITE)
+	tf.store_buffer(data)
+	tf.close()
+	var zr := ZIPReader.new()
+	if zr.open(tmp) != OK:
+		import_lbl.text = "الملف ليس zip صالحاً"
+		importing = false
+		return
+	var proj := path.get_file().get_basename().left(40)
+	var names: Array = []
+	for p in zr.get_files():
+		var pp := str(p)
+		if pp.ends_with("/"):
+			continue
+		var low := "/" + pp.to_lower()
+		var skip := false
+		for sd in SKIP_DIRS:
+			if low.contains(sd):
+				skip = true
+				break
+		if skip or not TEXT_EXT.has(pp.get_extension().to_lower()):
+			continue
+		names.append(pp)
+	if names.size() > 1500:
+		names = names.slice(0, 1500)
+	var batch: Array = []
+	var bsize := 0
+	var done := 0
+	var sent_chunks := 0
+	var ok_all := true
+	for i in names.size():
+		var nm: String = names[i]
+		var raw := zr.read_file(nm)
+		if raw.size() > 0 and raw.size() <= 200000 and not raw.has(0):
+			batch.append({"path": nm, "content": raw.get_string_from_utf8()})
+			bsize += raw.size()
+		var last := i == names.size() - 1
+		if batch.size() >= 40 or bsize >= 300000 or (last and not batch.is_empty()):
+			import_lbl.text = "⏳ رفع %d / %d ملفاً…" % [i + 1, names.size()]
+			var r := await _post({"action": "teach_files", "proj": proj, "files": batch}, 120.0)
+			if not r.get("ok", false):
+				import_lbl.text = "⚠️ " + str(r.get("message", r.get("error", "فشل الرفع")))
+				ok_all = false
+				break
+			sent_chunks += int(r.get("chunks", 0))
+			done += batch.size()
+			batch = []
+			bsize = 0
+	zr.close()
+	importing = false
+	if ok_all:
+		import_lbl.text = "✅ تم تعلّم «%s»: %d ملفاً (%d مقطعاً)" % [proj, done, sent_chunks]
+		_refresh_kb()
+
 func _refresh_kb() -> void:
 	var r := await _post({"action": "list"}, 30.0)
 	if not r.has("items"):
@@ -534,13 +638,14 @@ func _refresh_kb() -> void:
 		pc.add_theme_stylebox_override("panel", _box(CARD, 18, 14))
 		var h := HBoxContainer.new()
 		pc.add_child(h)
-		var icon: String = {"qa": "❓", "doc": "📄", "note": "📝"}.get(str(d.get("kind", "")), "📝")
+		var icon: String = {"qa": "❓", "doc": "📄", "note": "📝", "proj": ""}.get(str(d.get("kind", "")), "📝")
 		var t := _label("%s %s\n%s" % [icon, str(d.get("title", "")), str(d.get("preview", ""))], 22)
 		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(t)
 		var grp := str(d.get("grp", ""))
+		var pj := str(d.get("proj", ""))
 		var del := _btn("حذف", func():
-			await _post({"action": "delete", "grp": grp}, 30.0)
+			await _post({"action": "delete", "proj": pj} if pj != "" else {"action": "delete", "grp": grp}, 60.0)
 			_refresh_kb())
 		del.custom_minimum_size = Vector2(110, 60)
 		h.add_child(del)
