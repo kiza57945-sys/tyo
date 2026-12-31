@@ -26,5 +26,7 @@ pointing/emulate_mouse_from_touch=true
 rendering/text_driver="text_server_adv"
 
 [rendering]
+
+textures/vram_compression/import_etc2_astc=true
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
