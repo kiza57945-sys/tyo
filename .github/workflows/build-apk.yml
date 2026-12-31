@@ -117,19 +117,19 @@ jobs:
 
       - name: Export APK
         run: |
-          godot --headless --export-debug "Android" build/majlis.apk
+          godot --headless --export-debug "Android" build/ZenoChat.apk
           ls -la build
 
       - uses: actions/upload-artifact@v4
         with:
-          name: majlis-apk
-          path: build/majlis.apk
+          name: ZenoChat-apk
+          path: build/ZenoChat.apk
 
       - name: Publish release
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          (cd build && zip -9 ZenoChat.zip majlis.apk)
-          cp build/majlis.apk build/ZenoChat.apk
+          (cd build && zip -9 ZenoChat.zip ZenoChat.apk)
+          
           gh release upload latest build/ZenoChat.apk build/ZenoChat.zip --clobber
